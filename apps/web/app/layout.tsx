@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./landing.css";
 export const metadata = { title: "Sentinel AI — Detect. Understand. Respond." };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
