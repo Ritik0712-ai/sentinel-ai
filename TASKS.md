@@ -12,7 +12,7 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 | M5 | Independent policy, approval and isolated response | VERIFIED (local API/DB/response-worker/demo-app) |
 | M6 | Remaining UI, notifications, reports, docs and governance | VERIFIED (local API/DB + web build) |
 | M7 | Usage, operator controls, resilience and full regression | VERIFIED (local org usage/retention/export/SSE + full regression; platform operator UI/routes pending M8) |
-| M8 | Local release and optional free hosted demo | TODO (next) |
+| M8 | Local release and optional free hosted demo | IN_PROGRESS (local packaging, backup/restore drill, browser E2E & platform ops VERIFIED; live Ollama pull blocked by sandbox proxy TLS; hosted demo not provisioned) |
 | M9 | Customer validation and commercial release gates | BLOCKED |
 
 Expand only the active milestone into small tasks with requirement IDs, affected files and checks. See docs/IMPLEMENTATION_PLAN.md. Do not count tests or commits as features.

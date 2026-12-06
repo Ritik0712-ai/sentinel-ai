@@ -13,6 +13,8 @@ const schema = z.object({
   APP_DATABASE_URL: z.string().url().optional(),
   /** Restricted response-worker DB URL (sentinel_response role). */
   RESPONSE_DATABASE_URL: z.string().url().optional(),
+  /** Only trust X-Forwarded-For when running behind a verified reverse proxy. */
+  TRUSTED_PROXY: z.coerce.boolean().default(false),
 });
 export type Env = z.infer<typeof schema>;
 

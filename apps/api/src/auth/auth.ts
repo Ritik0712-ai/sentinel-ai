@@ -43,6 +43,7 @@ export function authOptions(env: Env, pool: pg.Pool, mailer: Mailer) {
     advanced: {
       useSecureCookies: base.startsWith("https://"), // loopback dev exception
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" as const },
+      ...(env.TRUSTED_PROXY ? { ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] } } : {}),
     },
     rateLimit: {
       enabled: true,

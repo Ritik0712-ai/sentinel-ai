@@ -2,7 +2,9 @@
   "name": "sentinel-ai",
   "private": true,
   "packageManager": "pnpm@12.25.1",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
@@ -13,5 +15,8 @@
     "db:migrate": "pnpm --filter @sentinel/database migrate",
     "dev:api": "pnpm --filter @sentinel/api dev",
     "dev:web": "pnpm --filter @sentinel/web dev"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
   }
 }

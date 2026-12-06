@@ -1,17 +1,12 @@
 # Checkpoint
-- Status: M0-M3, M5-M7 core VERIFIED locally; M4 VERIFIED with deterministic CI adapter (live Ollama inference pending B02). Next: M8 (local release packaging, live Ollama benchmark, optional free hosted demo).
-- Implemented (M1-M7):
-  - Migrations 0001-0011 (`identity`, `core`, `telemetry`, `incidents`, `intelligence`, `governance`, `operations` schemas; `sentinel_app` & `sentinel_response` restricted NOBYPASSRLS roles; FORCE RLS; last-owner trigger; hash-chained append-only audit).
-  - M1: Better Auth (email/password min 15, blocklist, email verify, 30m reset w/ session revoke, TOTP + backup codes, DB rate limits), org CRUD/settings/transfer w/ TOTP step-up, members/invitations, `can()` matrix, MFA gate, privileged idle/max session enforcement, session list/revoke, apps/envs/per-app grants.
-  - M2: Integrations & health, scoped credentials (SHA-256 digest only, step-up create/rotate/revoke), `POST /api/v1/ingest/events` (strict schema, secret redaction, atomic batch, dedup/409, quota/429, outbox enqueue) & `GET /api/v1/ingest/receipts/:id`, `@sentinel/sdk` + Express/Next wrappers, `@sentinel/worker` outbox processor w/ fencing & lease recovery.
-  - M3: Context snapshots, `RULE-01`..`RULE-15` seeded, deterministic SQL/TS evaluation, suppressions (w/ step-up), alert & incident correlation, assign/comment/resolve/reopen/merge/split.
-  - M4: `@sentinel/ai` (`OllamaProvider`, `DeterministicTestProvider` test-only, hybrid pgvector 384d + GIN FTS RAG w/ RRF, `runInvestigation`, `validateReportCitations`), knowledge upload/approve/revoke/delete, investigations, scoped copilot.
-  - M5: Independent `security_policies` & `policy_versions`, `automation_freezes`, `response_proposals` & digest-bound `response_approvals` (step-up + no human self-approval), isolated `apps/response-worker` (`sentinel_response` role) + `apps/demo-app` (`session.revoke` + verification + `outcome_unknown` reconciliation).
-  - M6/M7: Dashboard, usage quotas, incident/org reports & exports, retention policies, org deletion request, notifications/preferences, scoped SSE `domain_changes` stream, Next.js web UI across `/signup`, `/signin`, `/reset`, `/app`, `/app/[orgId]`, `/app/[orgId]/incidents/[id]`, `/account/security`, `/invite/[token]`.
-- Verification run:
-  - `pnpm build` (9 packages incl. `next build`) -> exit 0.
+- Status: M0-M3, M5-M7 VERIFIED locally; M4 VERIFIED with deterministic CI adapter (live Ollama pull blocked in sandbox proxy by TLS cert — see B02); M8 IN_PROGRESS (local release packaging, backup/restore drill, real-browser E2E, and platform operator routes VERIFIED; hosted demo not provisioned).
+- Latest verification run:
+  - `pnpm build` (all 9 packages) -> exit 0.
   - `pnpm typecheck` (all 9 packages) -> exit 0.
-  - `pnpm test` -> `@sentinel/config` 2/2, `@sentinel/sdk` 4/4, `@sentinel/api` unit 151/151.
-  - `pnpm --filter @sentinel/api exec vitest run` -> 9 files, 181 tests pass (all M1-M7 real Postgres/Better Auth/Mailpit/SDK/worker/response-worker/demo-app integration tests).
-- NOT verified: live Ollama inference (B02), real-browser UI smoke (B08), Google OAuth (B09), platform operator routes/hosted demo (M8).
-- Next: M8 — install/benchmark small local Ollama model (<=3B), run end-to-end local release smoke & backup/restore drill, verify B08/B09/B10 before any hosted demo.
+  - `pnpm test` (`@sentinel/config` 2/2, `@sentinel/sdk` 4/4, `@sentinel/api` unit 155/155) -> exit 0.
+  - `pnpm --filter @sentinel/api exec vitest run` -> 11 files, 186 tests pass (M1-M7 + platform operator + adversarial security/AI checks).
+  - Real-browser E2E (`node scripts/browser-e2e.mjs` against live Next.js + Fastify + Postgres + Mailpit) -> `BROWSER_E2E_PASS` (8/8 steps, 0 page errors).
+  - Backup & restore drill (`./scripts/backup.sh` + `./scripts/restore-drill.sh`) -> `Restore drill OK: organisations=95 rls_tables=43`.
+- NOT verified: live Ollama inference/embeddings (B02), Google OAuth (B09), free hosted demo deployment (B03/B04).
+- Customer release: **BLOCKED** (B04, B05, B06).
+- Next: Owner pulls `qwen2.5:1.5b` + `all-minilm` outside sandbox proxy and runs `node scripts/verify-ollama.mjs`; then optional free hosted demo (M8) if desired.
