@@ -1,14 +1,16 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { api, errMsg } from "../../lib/api";
+import { api } from "../../lib/api";
 export default function SignIn() {
-  const [err, setErr] = useState(""); const [mfa, setMfa] = useState(false); const [info, setInfo] = useState("");
+  const [err, setErr] = useState(""); const [mfa, setMfa] = useState(false); const [useBackup, setUseBackup] = useState(false); const [info, setInfo] = useState("");
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr("");
     const f = new FormData(e.currentTarget);
     if (mfa) {
-      const r = await api("POST", "/api/auth/two-factor/verify-totp", { code: f.get("code") });
+      const r = useBackup
+        ? await api("POST", "/api/auth/two-factor/verify-backup-code", { code: f.get("code") })
+        : await api("POST", "/api/auth/two-factor/verify-totp", { code: f.get("code") });
       if (r.ok) location.href = "/app"; else setErr("Invalid code");
       return;
     }
@@ -28,9 +30,12 @@ export default function SignIn() {
         <label htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="username" />
         <label htmlFor="password">Password</label><input id="password" name="password" type="password" required autoComplete="current-password" />
       </>) : (<>
-        <label htmlFor="code">Authenticator code</label><input id="code" name="code" inputMode="numeric" pattern="[0-9]{6}" required autoComplete="one-time-code" />
+        <label htmlFor="code">{useBackup ? "Recovery code" : "Authenticator code"}</label>
+        <input id="code" name="code" required autoComplete="one-time-code" />
       </>)}
       <button>{mfa ? "Verify" : "Sign in"}</button>
+      {mfa && <button type="button" className="sec" style={{ marginLeft: 8 }} onClick={() => { setUseBackup(!useBackup); setErr(""); }}>
+        {useBackup ? "Use authenticator app" : "Use recovery code"}</button>}
       <p role="alert" className="err">{err}</p><p role="status">{info}</p>
     </form>
     <Link href="/reset">Forgot password?</Link> · <Link href="/signup">Create account</Link>

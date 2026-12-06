@@ -5,10 +5,11 @@ import type pg from "pg";
 import { AppError } from "./errors.js";
 import { mountAuth } from "./auth/plugin.js";
 import { registerOrgRoutes } from "./org/routes.js";
+import type { SecurityPolicy } from "./org/security.js";
 
 export interface Deps {
   dbPing: () => Promise<boolean>;
-  identity?: { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string };
+  identity?: { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: SecurityPolicy };
 }
 
 export function buildApp(deps: Deps) {

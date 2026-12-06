@@ -5,12 +5,14 @@ import { withTenant } from "../db.js";
 import { AppError, notFound } from "../errors.js";
 import { can, ROLES, type Capability, type Principal } from "../permissions.js";
 import { writeAudit } from "../audit.js";
-import { getSessionUser, type SessionUser } from "../auth/plugin.js";
+import { getSessionUser, toHeaders, type SessionUser } from "../auth/plugin.js";
 import type { Auth } from "../auth/auth.js";
 import type { Mailer } from "../auth/mailer.js";
 import * as svc from "./service.js";
+import * as sec from "./security.js";
+import * as apps from "./apps.js";
 
-export interface Ctx { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string }
+export interface Ctx { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: sec.SecurityPolicy }
 
 const uuid = z.string().uuid();
 const roleEnum = z.enum(ROLES as [string, ...string[]]);
@@ -27,26 +29,34 @@ async function requireUser(c: Ctx, req: FastifyRequest): Promise<SessionUser> {
   return u;
 }
 
-/** Resolve principal in scope, enforce capability, run fn in the tenant transaction. */
-async function scoped<T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: pg.PoolClient, p: Principal) => Promise<T>): Promise<T> {
+/** Resolve principal in scope, enforce privileged session limits & capability, run fn in the tenant transaction. */
+async function scoped<T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: pg.PoolClient, p: Principal, u: SessionUser) => Promise<T>): Promise<T> {
   const user = await requireUser(c, req);
   const orgId = uuid.safeParse((req.params as { orgId?: string }).orgId);
   if (!orgId.success) throw notFound();
+  const pol = c.policy ?? sec.DEFAULT_POLICY;
   const decision = await withTenant(c.pool, { userId: user.id, orgId: orgId.data }, async (cl) => {
     const m = await svc.getMembership(cl, orgId.data, user.id);
     if (!m) return null; // uniform 404 for non-members
+    const ses = await sec.enforcePrivilegedSession(cl, { userId: user.id, sessionId: user.sessionId, sessionCreatedAt: user.sessionCreatedAt, role: m.role }, pol);
+    if (ses !== "ok") {
+      await sec.revokeSession(cl, user.id, user.sessionId);
+      await writeAudit(cl, { orgId: orgId.data, actorId: user.id, action: "session.expired", targetType: "session", targetId: user.sessionId, result: "denied", requestId: req.id, metadata: { reason: ses } });
+      return { expired: ses } as const;
+    }
     const principal: Principal = { userId: user.id, orgId: orgId.data, role: m.role, mfaEnabled: user.twoFactorEnabled };
     const d = can(principal, cap);
     if (!d.ok) await writeAudit(cl, { orgId: orgId.data, actorId: user.id, action: cap, targetType: "capability", result: "denied", requestId: req.id, metadata: { code: d.code } });
-    return { principal, d };
+    return { principal, d } as const;
   });
   if (!decision) throw notFound();
+  if ("expired" in decision) throw new AppError(401, "session_expired", "Privileged session expired; please sign in again");
   if (!decision.d.ok) throw new AppError(403, decision.d.code, decision.d.code === "mfa_required" ? "Enrol TOTP before using this capability" : "Forbidden");
   return withTenant(c.pool, { userId: user.id, orgId: orgId.data }, async (cl) => {
     // Re-verify membership inside the mutating transaction (revocation is immediate).
     const m = await svc.getMembership(cl, orgId.data, user.id);
     if (!m || m.role !== decision.principal.role) throw notFound();
-    return fn(cl, decision.principal);
+    return fn(cl, decision.principal, user);
   });
 }
 
@@ -122,4 +132,117 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
     if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
     return withTenant(c.pool, { userId: u.id, inviteDigest: svc.digest(b.data.token) }, (cl) => svc.acceptInvitation(cl, u, b.data.token, req.id));
   } });
+
+  app.route({ method: "PATCH", url: `${O}/:orgId/settings`, config: { access: "organisation.manage" }, handler: async (req) =>
+    scoped(c, req, "organisation.manage", async (cl, p) => {
+      const b = z.object({ name: z.string().min(2).max(80), version: z.number().int().positive() }).strict().safeParse(req.body);
+      if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      return svc.updateOrganisation(cl, { orgId: p.orgId, actorId: p.userId, name: b.data.name, version: b.data.version, requestId: req.id });
+    }) });
+
+  app.route({ method: "POST", url: `${O}/:orgId/transfer-owner`, config: { access: "organisation.transfer" }, handler: async (req) =>
+    scoped(c, req, "organisation.transfer", async (cl, p, u) => {
+      await sec.requireStepUp(cl, u.id, u.sessionId);
+      const b = z.object({ memberId: uuid, version: z.number().int().positive() }).strict().safeParse(req.body);
+      if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await svc.transferOwnership(cl, { orgId: p.orgId, actorId: p.userId, targetMemberId: b.data.memberId, version: b.data.version, requestId: req.id });
+      return { ok: true };
+    }) });
+
+  app.route({ method: "POST", url: "/api/v1/account/step-up", config: { access: "session" }, handler: async (req) => {
+    const u = await requireUser(c, req);
+    const pol = c.policy ?? sec.DEFAULT_POLICY;
+    const b = z.discriminatedUnion("method", [
+      z.object({ method: z.literal("totp"), code: z.string().regex(/^\d{6}$/) }).strict(),
+      z.object({ method: z.literal("password"), password: z.string().min(1).max(128) }).strict(),
+    ]).safeParse(req.body);
+    if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
+    if (u.twoFactorEnabled && b.data.method !== "totp") throw new AppError(403, "totp_required", "TOTP verification required for step-up");
+    try {
+      if (b.data.method === "totp") {
+        await c.auth.api.verifyTOTP({ body: { code: b.data.code }, headers: toHeaders(req) });
+      } else {
+        await c.auth.api.verifyPassword({ body: { password: b.data.password }, headers: toHeaders(req) });
+      }
+    } catch {
+      throw new AppError(403, "step_up_failed", "Re-authentication failed");
+    }
+    await withTenant(c.pool, { userId: u.id }, (cl) => sec.recordStepUp(cl, u.id, u.sessionId, b.data.method, pol));
+    return { ok: true, expires_in_seconds: Math.floor(pol.stepUpMs / 1000) };
+  } });
+
+  app.route({ method: "GET", url: "/api/v1/account/sessions", config: { access: "session" }, handler: async (req) => {
+    const u = await requireUser(c, req);
+    return { sessions: await withTenant(c.pool, { userId: u.id }, (cl) => sec.listSessions(cl, u.id, u.sessionId)) };
+  } });
+
+  app.route({ method: "DELETE", url: "/api/v1/account/sessions/:id", config: { access: "session" }, handler: async (req, reply) => {
+    const u = await requireUser(c, req);
+    const id = z.string().min(1).max(128).safeParse((req.params as { id: string }).id);
+    if (!id.success) throw notFound();
+    const ok = await withTenant(c.pool, { userId: u.id }, (cl) => sec.revokeSession(cl, u.id, id.data));
+    if (!ok) throw notFound();
+    return reply.code(204).send();
+  } });
+
+  app.route({ method: "POST", url: "/api/v1/account/sessions/revoke-others", config: { access: "session" }, handler: async (req) => {
+    const u = await requireUser(c, req);
+    const revoked = await withTenant(c.pool, { userId: u.id }, (cl) => sec.revokeOthers(cl, u.id, u.sessionId));
+    return { revoked };
+  } });
+
+  // Applications, environments & per-app grants
+  app.route({ method: "GET", url: `${O}/:orgId/applications`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async (cl, p) => ({ applications: await apps.listApps(cl, p) })) });
+
+  app.route({ method: "POST", url: `${O}/:orgId/applications`, config: { access: "application.manage" }, handler: async (req, reply) =>
+    scoped(c, req, "application.manage", async (cl, p) => {
+      if (p.role === "developer") throw new AppError(403, "forbidden", "Only org-wide roles may create applications");
+      const b = z.object({ name: z.string().min(2).max(80), criticality: z.enum(["low", "medium", "high", "critical"]).default("medium") }).strict().safeParse(req.body);
+      if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      return reply.code(201).send(await apps.createApp(cl, { orgId: p.orgId, userId: p.userId, name: b.data.name, criticality: b.data.criticality, requestId: req.id }));
+    }) });
+
+  app.route({ method: "PATCH", url: `${O}/:orgId/applications/:appId`, config: { access: "application.manage" }, handler: async (req) =>
+    scoped(c, req, "application.manage", async (cl, p) => {
+      const appId = uuid.safeParse((req.params as { appId: string }).appId);
+      const b = z.object({ version: z.number().int().positive(), name: z.string().min(2).max(80).optional(), criticality: z.enum(["low", "medium", "high", "critical"]).optional(), archive: z.boolean().optional() }).strict().safeParse(req.body);
+      if (!appId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      if (!(await apps.hasAppAccess(cl, p, appId.data))) throw notFound();
+      await apps.updateApp(cl, { orgId: p.orgId, userId: p.userId, id: appId.data, ...b.data, requestId: req.id });
+      return { ok: true };
+    }) });
+
+  app.route({ method: "GET", url: `${O}/:orgId/applications/:appId/environments`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async (cl, p) => {
+      const appId = uuid.safeParse((req.params as { appId: string }).appId);
+      if (!appId.success || !(await apps.hasAppAccess(cl, p, appId.data))) throw notFound();
+      return { environments: await apps.listEnvs(cl, p.orgId, appId.data) };
+    }) });
+
+  app.route({ method: "POST", url: `${O}/:orgId/applications/:appId/environments`, config: { access: "application.manage" }, handler: async (req, reply) =>
+    scoped(c, req, "application.manage", async (cl, p) => {
+      const appId = uuid.safeParse((req.params as { appId: string }).appId);
+      const b = z.object({ name: z.string().min(2).max(60), type: z.enum(["production", "staging", "development", "test"]) }).strict().safeParse(req.body);
+      if (!appId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      if (!(await apps.hasAppAccess(cl, p, appId.data))) throw notFound();
+      return reply.code(201).send(await apps.createEnv(cl, { orgId: p.orgId, userId: p.userId, appId: appId.data, name: b.data.name, type: b.data.type, requestId: req.id }));
+    }) });
+
+  app.route({ method: "GET", url: `${O}/:orgId/applications/:appId/grants`, config: { access: "membership.manage" }, handler: async (req) =>
+    scoped(c, req, "membership.manage", async (cl, p) => {
+      const appId = uuid.safeParse((req.params as { appId: string }).appId);
+      if (!appId.success || !(await apps.hasAppAccess(cl, p, appId.data))) throw notFound();
+      return { grants: await apps.listGrants(cl, p.orgId, appId.data) };
+    }) });
+
+  app.route({ method: "PUT", url: `${O}/:orgId/applications/:appId/grants`, config: { access: "membership.manage" }, handler: async (req) =>
+    scoped(c, req, "membership.manage", async (cl, p) => {
+      const appId = uuid.safeParse((req.params as { appId: string }).appId);
+      const b = z.object({ membershipId: uuid, grant: z.boolean() }).strict().safeParse(req.body);
+      if (!appId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      if (!(await apps.hasAppAccess(cl, p, appId.data))) throw notFound();
+      await apps.setGrant(cl, { orgId: p.orgId, userId: p.userId, appId: appId.data, membershipId: b.data.membershipId, grant: b.data.grant, requestId: req.id });
+      return { ok: true };
+    }) });
 }

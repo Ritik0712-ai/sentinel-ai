@@ -30,12 +30,12 @@ export function mountAuth(app: FastifyInstance, auth: Auth, baseUrl: string) {
   });
 }
 
-export interface SessionUser { id: string; email: string; emailVerified: boolean; twoFactorEnabled: boolean }
+export interface SessionUser { id: string; email: string; emailVerified: boolean; twoFactorEnabled: boolean; sessionId: string; sessionCreatedAt: Date }
 
 export async function getSessionUser(auth: Auth, req: FastifyRequest): Promise<SessionUser | null> {
   const s = await auth.api.getSession({ headers: toHeaders(req) });
   if (!s) return null;
   const u = s.user as unknown as SessionUser;
   if (!u.emailVerified) return null;
-  return { id: u.id, email: u.email, emailVerified: u.emailVerified, twoFactorEnabled: !!u.twoFactorEnabled };
+  return { id: u.id, email: u.email, emailVerified: u.emailVerified, twoFactorEnabled: !!u.twoFactorEnabled, sessionId: s.session.id, sessionCreatedAt: new Date(s.session.createdAt) };
 }

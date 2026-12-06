@@ -6,6 +6,7 @@ import { buildApp } from "./app.js";
 import { authPool, createAuth } from "./auth/auth.js";
 import type { Mailer } from "./auth/mailer.js";
 import { smtpMailer } from "./auth/mailer.js";
+import type { SecurityPolicy } from "./org/security.js";
 
 export const ORIGIN = "http://localhost:3000";
 export const MAILPIT = "http://localhost:8025";
@@ -15,14 +16,14 @@ export function testEnv() {
   return loadEnv({ ...process.env, PUBLIC_BASE_URL: ORIGIN, DATABASE_URL: process.env.DATABASE_URL, APP_DATABASE_URL: process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL });
 }
 
-export function makeApp() {
+export function makeApp(policy?: SecurityPolicy) {
   const env = testEnv();
   const url = env.APP_DATABASE_URL ?? env.DATABASE_URL;
   const pool = createPool(url);
   const aPool = authPool(url);
   const mailer: Mailer = smtpMailer(env);
   const auth = createAuth(env, aPool, mailer);
-  const app = buildApp({ dbPing: async () => true, identity: { pool, auth, mailer, baseUrl: ORIGIN } });
+  const app = buildApp({ dbPing: async () => true, identity: { pool, auth, mailer, baseUrl: ORIGIN, policy } });
   return { app, pool, close: async () => { await app.close(); await pool.end(); await aPool.end(); } };
 }
 
@@ -87,11 +88,12 @@ export function totp(secretB32: string, t = Date.now()): string {
   return String(((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000)).padStart(6, "0");
 }
 
-export async function enrolTotp(c: Client): Promise<void> {
+export async function enrolTotp(c: Client): Promise<{ secret: string; backupCodes: string[] }> {
   const en = await c.req("POST", "/api/auth/two-factor/enable", { password: GOOD_PW });
   if (en.status !== 200) throw new Error("2fa enable " + JSON.stringify(en.json));
   const secret = new URL(en.json.totpURI).searchParams.get("secret")!;
   const v = await c.req("POST", "/api/auth/two-factor/verify-totp", { code: totp(secret) });
   if (v.status !== 200) throw new Error("2fa verify " + JSON.stringify(v.json));
+  return { secret, backupCodes: en.json.backupCodes ?? [] };
 }
 export { mailTo };

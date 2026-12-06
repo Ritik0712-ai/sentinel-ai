@@ -126,3 +126,30 @@ export async function listAudit(c: pg.PoolClient, orgId: string, limit: number) 
     "select seq, actor_id, action, target_type, target_id, result, created_at, metadata from core.audit_records where organisation_id=$1 order by seq desc limit $2", [orgId, limit]);
   return r.rows;
 }
+
+export async function updateOrganisation(c: pg.PoolClient, a: { orgId: string; actorId: string; name: string; version: number; requestId?: string }) {
+  const r = await c.query(
+    "update core.organisations set name=$1, version=version+1, updated_at=now() where id=$2 and version=$3 returning id, name, slug, status, version",
+    [a.name, a.orgId, a.version]);
+  if (!r.rowCount) {
+    const e = await c.query("select 1 from core.organisations where id=$1", [a.orgId]);
+    throw e.rowCount ? new AppError(409, "version_conflict", "Stale version") : notFound();
+  }
+  await writeAudit(c, { orgId: a.orgId, actorId: a.actorId, action: "organisation.update", targetType: "organisation", targetId: a.orgId, result: "success", requestId: a.requestId, metadata: { name: a.name } });
+  return r.rows[0];
+}
+
+export async function transferOwnership(c: pg.PoolClient, a: { orgId: string; actorId: string; targetMemberId: string; version: number; requestId?: string }) {
+  const org = await c.query("select version from core.organisations where id=$1 for update", [a.orgId]);
+  if (!org.rows[0]) throw notFound();
+  if (org.rows[0].version !== a.version) throw new AppError(409, "version_conflict", "Stale version");
+  const actor = await c.query("select id, role from core.memberships where organisation_id=$1 and user_id=$2 and status='active'", [a.orgId, a.actorId]);
+  if (!actor.rows[0] || actor.rows[0].role !== "owner") throw new AppError(403, "forbidden", "Owner only");
+  const target = await loadMember(c, a.orgId, a.targetMemberId);
+  if (target.user_id === a.actorId || target.role === "owner") throw new AppError(409, "invalid_transfer_target", "Target must be another active non-owner member");
+  // Promote target first so last-owner trigger sees >= 2 owners, then demote actor to admin.
+  await c.query("update core.memberships set role='owner', version=version+1, updated_at=now() where id=$1", [target.id]);
+  await c.query("update core.memberships set role='admin', version=version+1, updated_at=now() where id=$1", [actor.rows[0].id]);
+  await c.query("update core.organisations set version=version+1, updated_at=now() where id=$1", [a.orgId]);
+  await writeAudit(c, { orgId: a.orgId, actorId: a.actorId, action: "organisation.transfer_owner", targetType: "membership", targetId: target.id, result: "success", requestId: a.requestId, metadata: { new_owner_user_id: target.user_id } });
+}
