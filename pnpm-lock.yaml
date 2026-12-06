@@ -234,6 +234,47 @@ importers:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@22.20.7)
 
+  apps/demo-app:
+    dependencies:
+      fastify:
+        specifier: ^5.1.0
+        version: 5.12.8
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.20.7)
+
+  apps/response-worker:
+    dependencies:
+      '@sentinel/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@sentinel/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      pg:
+        specifier: ^8.13.0
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
+      '@types/pg':
+        specifier: ^8.11.0
+        version: 8.23.1
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.20.7)
+
   apps/web:
     dependencies:
       next:

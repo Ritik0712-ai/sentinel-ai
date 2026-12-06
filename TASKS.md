@@ -9,8 +9,8 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 | M2 | Application registration, scoped credential, SDK and durable event acceptance | VERIFIED (local API/DB/SDK/worker + web build) |
 | M3 | Telemetry, context, deterministic detection and incidents | VERIFIED (local API/DB/worker + web build) |
 | M4 | Local AI provider, RAG, investigator and copilot | VERIFIED (deterministic CI adapter; live Ollama pending B02) |
-| M5 | Independent policy, approval and isolated response | IN_PROGRESS |
-| M6 | Remaining UI, notifications, reports, docs and governance | TODO |
+| M5 | Independent policy, approval and isolated response | VERIFIED (local API/DB/response-worker/demo-app) |
+| M6 | Remaining UI, notifications, reports, docs and governance | IN_PROGRESS |
 | M7 | Usage, operator controls, resilience and full regression | TODO |
 | M8 | Local release and optional free hosted demo | TODO |
 | M9 | Customer validation and commercial release gates | BLOCKED |
