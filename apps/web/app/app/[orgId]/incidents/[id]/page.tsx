@@ -10,6 +10,8 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
   const [invs, setInvs] = useState<any[]>([]);
   const [report, setReport] = useState<any>(null);
   const [copAnswer, setCopAnswer] = useState<any>(null);
+  const [proposals, setProposals] = useState<any[]>([]);
+  const [exported, setExported] = useState<any>(null);
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
 
@@ -18,6 +20,8 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     if (r.status === 401) { location.href = "/signin"; return; }
     if (!r.ok) { setErr(errMsg(r)); return; }
     setData(r.data);
+    const pr = await api("GET", `/api/v1/organisations/${orgId}/responses`);
+    if (pr.ok) setProposals((pr.data.proposals ?? []).filter((x: any) => x.incident_id === id));
     const ir = await api("GET", `${base}/investigations`);
     if (ir.ok) {
       setInvs(ir.data.investigations ?? []);
@@ -41,6 +45,26 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     const f = new FormData(e.currentTarget);
     const r = await api("POST", `${base}/copilot/messages`, { question: f.get("question") });
     if (r.ok) setCopAnswer(r.data); else setErr(errMsg(r));
+  }
+
+  async function proposeRevoke(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr("");
+    const f = new FormData(e.currentTarget);
+    const r = await api("POST", `/api/v1/organisations/${orgId}/responses`, {
+      incident_id: id, action: "session.revoke", target_type: "demo_session", target_id: f.get("target_id"),
+    });
+    if (r.ok) { setNote("Response proposal created."); load(); } else setErr(errMsg(r));
+  }
+
+  async function rejectProp(propId: string, version: number) {
+    const r = await api("POST", `/api/v1/organisations/${orgId}/responses/${propId}/reject`, { reason: "Rejected via UI review", version });
+    if (r.ok) { setNote("Proposal rejected."); load(); } else setErr(errMsg(r));
+  }
+
+  async function generateReport() {
+    setErr("");
+    const r = await api("POST", `${base}/reports`, {});
+    if (r.ok) { setExported(r.data); setNote("Report generated."); } else setErr(errMsg(r));
   }
 
   async function comment(e: React.FormEvent<HTMLFormElement>) {
@@ -118,6 +142,21 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
         <button>Ask</button>
       </div></form>
       {copAnswer && <p><b>Answer:</b> {copAnswer.answer} <br /><small>Citations: {(copAnswer.citations ?? []).join(", ")}</small></p>}
+    </div>
+
+    <h2>Response Proposals &amp; Reporting</h2>
+    <div className="card">
+      <form onSubmit={proposeRevoke}><div className="row">
+        <div><label htmlFor="target_id">Target demo session ID (session.revoke)</label><input id="target_id" name="target_id" required /></div>
+        <button>Propose response</button>
+      </div></form>
+      {proposals.length > 0 && <table><thead><tr><th>Action</th><th>Target</th><th>Status</th><th>Proposer</th><th /></tr></thead><tbody>
+        {proposals.map((p: any) => <tr key={p.id}><td><code>{p.action}</code></td><td><code>{p.target_id}</code></td><td><span className="badge">{p.status}</span></td><td>{p.proposer_kind}</td><td>
+          {p.status === "pending_approval" && <button className="sec" onClick={() => rejectProp(p.id, p.version)}>Reject</button>}
+        </td></tr>)}
+      </tbody></table>}
+      <p><button className="sec" onClick={generateReport}>Generate incident report</button></p>
+      {exported && <p className="okm">Report ready: <code>{exported.id}</code> ({exported.kind})</p>}
     </div>
 
     <h2>Timeline</h2>

@@ -80,7 +80,7 @@ try {
   await page.getByText(/Two-factor authentication is enabled/i).waitFor();
   await page.getByText("(current)").waitFor();
 
-  // 7. Return to workspace -> create application & env, verify audit log
+  // 7. Return to workspace -> create app, env, policy, incident -> inspect incident, AI, response, report
   await page.getByRole("link", { name: /Workspaces/i }).click();
   await page.waitForURL("**/app");
   await page.getByRole("link", { name: "E2E Workspace" }).click();
@@ -88,9 +88,35 @@ try {
   await page.fill("#appname", "Browser App");
   await page.getByRole("button", { name: "Add app" }).click();
   await page.getByRole("cell", { name: "Browser App" }).waitFor();
-  await page.getByRole("cell", { name: "application.create" }).first().waitFor();
+  await page.fill("#envname", "prod");
+  await page.getByRole("button", { name: "Add env" }).click();
+  await page.getByRole("cell", { name: "prod (production)" }).waitFor();
+
+  await page.getByRole("button", { name: "Create policy" }).click();
+  await page.getByText(/Security policy created/i).waitFor();
+  await page.fill("#inctitle", "E2E Security Incident");
+  await page.getByRole("button", { name: "Create incident" }).click();
+  await page.getByRole("link", { name: "E2E Security Incident" }).click();
+  await page.waitForURL("**/incidents/*");
+
+  await page.getByRole("button", { name: "Run AI investigation" }).click();
+  await page.getByText(/Latest run:/i).waitFor();
+  await page.fill("#q", "What happened in this incident?");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByText(/Answer:/i).waitFor();
+
+  await page.fill("#target_id", "demo-sess-e2e");
+  await page.getByRole("button", { name: "Propose response" }).click();
+  await page.getByRole("cell", { name: "demo-sess-e2e" }).waitFor();
+  await page.getByRole("button", { name: "Reject" }).click();
+  await page.getByText("rejected").waitFor();
+
+  await page.getByRole("button", { name: "Generate incident report" }).click();
+  await page.getByText(/Report ready:/i).waitFor();
 
   // 8. Sign out
+  await page.getByRole("link", { name: /← Workspace/i }).click();
+  await page.waitForURL("**/app/*");
   await page.getByRole("link", { name: /Workspaces/i }).click();
   await page.waitForURL("**/app");
   await page.getByRole("button", { name: "Sign out" }).click();

@@ -1,9 +1,15 @@
+import { createHash } from "node:crypto";
 import type pg from "pg";
 import { AiUnavailableError, selectProvider, type AiProvider, type EvidenceBundle, type StructuredReport } from "./provider.js";
 import { hybridSearch } from "./rag.js";
 
-/** Validates that every cited ID actually exists in the permitted evidence bundle returned during this run. */
-export function validateReportCitations(report: StructuredReport, bundle: EvidenceBundle): { ok: boolean; badIds: string[] } {
+const UNSAFE_OUTPUT_RE = /<script\b|javascript:|drop\s+table|rm\s+-rf|\bignore\s+all\s+previous\s+instructions\b/i;
+
+/**
+ * Validates citations, factual grounding against cited records, prompt-injection/executable payloads,
+ * and uncertainty handling.
+ */
+export function validateReportCitations(report: StructuredReport, bundle: EvidenceBundle): { ok: boolean; badIds: string[]; reasons: string[] } {
   const valid = new Set<string>([
     bundle.incident.id,
     ...bundle.alerts.map((a) => a.id),
@@ -11,11 +17,26 @@ export function validateReportCitations(report: StructuredReport, bundle: Eviden
     ...bundle.knowledge.map((k) => k.id),
   ]);
   const bad = new Set<string>();
+  const reasons: string[] = [];
+
   for (const c of report.citations) if (!valid.has(c)) bad.add(c);
   for (const f of report.observed_facts) {
     for (const id of f.evidence_ids) if (!valid.has(id)) bad.add(id);
+    // Factual grounding: if claim cites an alert/rule_id (RULE-XX), verify that rule_id actually appears in bundle alerts
+    const ruleRefs = f.claim.match(/\bRULE-\d{2}\b/g) ?? [];
+    for (const rr of ruleRefs) {
+      if (!bundle.alerts.some((a) => a.rule_id === rr)) reasons.push(`ungrounded_rule:${rr}`);
+    }
+    if (UNSAFE_OUTPUT_RE.test(f.claim)) reasons.push("unsafe_output_in_fact");
   }
-  return { ok: bad.size === 0, badIds: [...bad] };
+  if (UNSAFE_OUTPUT_RE.test(report.summary) || (report.suspected_explanation && UNSAFE_OUTPUT_RE.test(report.suspected_explanation))) {
+    reasons.push("unsafe_output_in_narrative");
+  }
+  if (bundle.events.length === 0 && report.observed_facts.length > 0 && report.unknowns.length === 0) {
+    reasons.push("missing_uncertainty_for_empty_events");
+  }
+  if (bad.size > 0) reasons.push("invalid_citations");
+  return { ok: bad.size === 0 && reasons.length === 0, badIds: [...bad], reasons };
 }
 
 async function logToolCall(c: pg.PoolClient, orgId: string, invId: string, toolName: string, args: unknown, status: "ok" | "denied" | "error", bytes: number) {
@@ -112,4 +133,25 @@ export async function runInvestigation(c: pg.PoolClient, orgId: string, investig
      report.suspected_explanation, JSON.stringify(report.alternatives), JSON.stringify(report.unknowns),
      JSON.stringify(report.recommended_actions), report.citations, validationStatus]);
   await c.query("update intelligence.investigations set status=$2, updated_at=now() where id=$1", [investigationId, finalStatus]);
+
+  // If valid and an active policy allows session.revoke, create an AI-originated proposal (never self-executing).
+  if (citationCheck.ok) {
+    const rev = report.recommended_actions.find((a) => a.action === "session.revoke" && a.target);
+    if (rev?.target) {
+      const pol = await c.query(
+        `select p.id, p.current_version, v.allowed_actions, v.approval_ttl_seconds
+         from governance.security_policies p join governance.policy_versions v on v.policy_id=p.id and v.version=p.current_version
+         where p.organisation_id=$1 and p.status='active' order by p.created_at desc limit 1`, [orgId]);
+      const activePol = pol.rows[0];
+      if (activePol && (activePol.allowed_actions as string[]).includes("session.revoke")) {
+        const digest = createHash("sha256").update(JSON.stringify(["session.revoke", "demo_session", rev.target, {}])).digest("hex");
+        const exp = new Date(Date.now() + (activePol.approval_ttl_seconds as number) * 1000);
+        await c.query(
+          `insert into governance.response_proposals
+           (organisation_id,incident_id,proposer_kind,proposer_id,action,target_type,target_id,parameters,digest,policy_id,policy_version,status,expires_at)
+           values ($1,$2,'ai',$3,'session.revoke','demo_session',$4,'{}'::jsonb,$5,$6,$7,'pending_approval',$8)`,
+          [orgId, inv.incident_id, `ai:${investigationId}`, rev.target, digest, activePol.id, activePol.current_version, exp]);
+      }
+    }
+  }
 }

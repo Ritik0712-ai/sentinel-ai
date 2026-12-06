@@ -58,6 +58,17 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     const r = await api("POST", `${base}/applications`, { name: f.get("name"), criticality: f.get("criticality") });
     if (r.ok) { setNote("Application created."); load(); } else setErr(errMsg(r));
   }
+  async function createPolicy(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr(""); const f = new FormData(e.currentTarget);
+    const r = await api("POST", `${base}/policies`, { name: f.get("name"), allowed_actions: ["session.revoke"] });
+    if (r.ok) { setNote("Security policy created."); load(); } else setErr(errMsg(r));
+  }
+  async function createIncident(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr(""); const f = new FormData(e.currentTarget);
+    const [appId, envId] = String(f.get("target")).split(":");
+    const r = await api("POST", `${base}/incidents`, { application_id: appId, environment_id: envId, title: f.get("title"), severity: f.get("severity") });
+    if (r.ok) { setNote("Incident created."); load(); } else setErr(errMsg(r));
+  }
   async function createEnv(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(""); const f = new FormData(e.currentTarget);
     const r = await api("POST", `${base}/applications/${f.get("appId")}/environments`, { name: f.get("name"), type: f.get("type") });
@@ -138,6 +149,14 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     <div className="card">{incidents.length === 0 ? <p>No incidents detected.</p> : <table><thead><tr><th>Title</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>
       {incidents.map((inc) => <tr key={inc.id}><td><Link href={`/app/${orgId}/incidents/${inc.id}`}>{inc.title}</Link></td><td>{inc.severity}</td><td>{inc.status}</td><td>{new Date(inc.updated_at).toLocaleString()}</td></tr>)}
     </tbody></table>}</div>
+    {allEnvOpts.length > 0 && <form className="card" onSubmit={createIncident}><div className="row">
+      <div><label htmlFor="inctarget">App / Env</label><select id="inctarget" name="target">{allEnvOpts.map((o) => <option key={o.val} value={o.val}>{o.label}</option>)}</select></div>
+      <div><label htmlFor="inctitle">New incident</label><input id="inctitle" name="title" required minLength={2} /></div>
+      <div><label htmlFor="incsev">Severity</label><select id="incsev" name="severity"><option>low</option><option value="medium">medium</option><option>high</option><option>critical</option></select></div>
+      <button>Create incident</button></div></form>}
+    {["owner", "security_manager"].includes(org.role) && <form className="card" onSubmit={createPolicy}><div className="row">
+      <div><label htmlFor="polname">Enable response policy (session.revoke)</label><input id="polname" name="name" defaultValue="Default Policy" required minLength={2} /></div>
+      <button>Create policy</button></div></form>}
 
     <h2>Recent ingested events</h2>
     <div className="card">{events.length === 0 ? <p>No events yet.</p> : <table><thead><tr><th>Event ID</th><th>Type</th><th>Outcome</th><th>State</th><th>Received</th></tr></thead><tbody>

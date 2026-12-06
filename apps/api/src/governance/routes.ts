@@ -95,7 +95,6 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
     scoped(c, req, "response.propose", async (cl, p) => {
       const b = z.object({
         incident_id: uuid,
-        proposer_kind: z.enum(["human", "ai"]).default("human"),
         action: z.enum(["session.revoke"]),
         target_type: z.enum(["demo_session"]),
         target_id: z.string().min(1).max(256),
@@ -105,26 +104,25 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       const inc = await cl.query("select 1 from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, b.data.incident_id]);
       if (!inc.rowCount) throw notFound();
 
-      // Independent policy check (default-deny if policy disabled or action disallowed)
+      // Default-deny policy check: an active policy explicitly allowing the action MUST exist.
       const pol = await cl.query(
         `select p.id, p.status, p.current_version, v.allowed_actions, v.approval_ttl_seconds
          from governance.security_policies p join governance.policy_versions v on v.policy_id=p.id and v.version=p.current_version
-         where p.organisation_id=$1 order by p.created_at desc limit 1`, [p.orgId]);
+         where p.organisation_id=$1 and p.status='active' order by p.created_at desc limit 1`, [p.orgId]);
       const activePol = pol.rows[0];
-      if (activePol) {
-        if (activePol.status !== "active" || !(activePol.allowed_actions as string[]).includes(b.data.action)) {
-          throw new AppError(403, "policy_denied", "Action denied by security policy");
-        }
+      if (!activePol || !(activePol.allowed_actions as string[]).includes(b.data.action)) {
+        throw new AppError(403, "policy_denied", "No active security policy permits this action");
       }
-      const ttl = activePol?.approval_ttl_seconds ?? 900;
+      const ttl = activePol.approval_ttl_seconds;
       const exp = new Date(Date.now() + ttl * 1000);
       const digest = proposalDigest({ action: b.data.action, targetType: b.data.target_type, targetId: b.data.target_id, parameters: b.data.parameters });
+      // Provenance: human-facing endpoint ALWAYS sets proposer_kind='human' and proposer_id from authenticated session.
       const prop = (await cl.query(
         `insert into governance.response_proposals
          (organisation_id,incident_id,proposer_kind,proposer_id,action,target_type,target_id,parameters,digest,policy_id,policy_version,status,expires_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,'pending_approval',$12)
-         returning id, status, version, digest, expires_at`,
-        [p.orgId, b.data.incident_id, b.data.proposer_kind, p.userId, b.data.action, b.data.target_type, b.data.target_id, JSON.stringify(b.data.parameters), digest, activePol?.id ?? null, activePol?.current_version ?? null, exp])).rows[0];
+         values ($1,$2,'human',$3,$4,$5,$6,$7::jsonb,$8,$9,$10,'pending_approval',$11)
+         returning id, status, version, digest, expires_at, proposer_kind`,
+        [p.orgId, b.data.incident_id, p.userId, b.data.action, b.data.target_type, b.data.target_id, JSON.stringify(b.data.parameters), digest, activePol.id, activePol.current_version, exp])).rows[0];
       await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "response.propose", targetType: "response_proposal", targetId: prop.id, result: "success", requestId: req.id });
       return reply.code(201).send(prop);
     }) });
@@ -169,11 +167,10 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       if (prop.proposer_kind === "human" && prop.proposer_id === p.userId) {
         throw new AppError(403, "self_approval_forbidden", "Human proposals cannot be self-approved");
       }
-      if (prop.policy_id) {
-        const pol = await cl.query("select status, current_version from governance.security_policies where organisation_id=$1 and id=$2", [p.orgId, prop.policy_id]);
-        if (!pol.rows[0] || pol.rows[0].status !== "active" || pol.rows[0].current_version !== prop.policy_version) {
-          throw new AppError(409, "policy_changed", "Policy changed since proposal was created");
-        }
+      if (!prop.policy_id) throw new AppError(403, "policy_denied", "Proposal lacks an authoritative security policy");
+      const pol = await cl.query("select p.status, p.current_version, v.allowed_actions from governance.security_policies p join governance.policy_versions v on v.policy_id=p.id and v.version=p.current_version where p.organisation_id=$1 and p.id=$2", [p.orgId, prop.policy_id]);
+      if (!pol.rows[0] || pol.rows[0].status !== "active" || pol.rows[0].current_version !== prop.policy_version || !(pol.rows[0].allowed_actions as string[]).includes(prop.action)) {
+        throw new AppError(409, "policy_changed", "Policy changed or disallows action");
       }
 
       await cl.query(

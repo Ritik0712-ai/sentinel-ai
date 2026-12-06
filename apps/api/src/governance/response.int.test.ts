@@ -4,7 +4,7 @@ import { SentinelClient } from "@sentinel/sdk";
 import { buildDemoApp } from "../../../demo-app/src/index.js";
 import { executeResponseJob, reconcileExecution, type DemoAdapter } from "../../../response-worker/src/executor.js";
 import { processNextJob } from "../../../worker/src/processor.js";
-import { makeApp, signUpVerified, enrolTotp, totp, Client } from "../test-helpers.js";
+import { makeApp, signUpVerified, enrolTotp, totp, Client, mailTo, linkIn } from "../test-helpers.js";
 
 const t = makeApp();
 afterAll(() => t.close());
@@ -48,16 +48,18 @@ function sdkFor(token: string) {
   return new SentinelClient({ endpoint: "http://localhost:4000", apiKey: token, baseDelayMs: 5, fetchFn });
 }
 
-describe("M5 independent policy, step-up approval, freeze, and isolated response execution", () => {
-  let owner: Client, analyst: Client, orgId: string, incId: string, secret: string, responsePool: pg.Pool;
+describe("M5 independent policy (default-deny), provenance, step-up approval, freeze, and isolated response", () => {
+  let owner: Client, analyst: Client, orgId: string, incId: string, secret: string, responsePool: pg.Pool, policyId: string;
 
   beforeAll(async () => {
     owner = await signUpVerified(t.app, "respOwner");
     analyst = await signUpVerified(t.app, "respAnalyst");
     secret = (await enrolTotp(owner)).secret;
     orgId = (await owner.req("POST", "/api/v1/organisations", { name: "Resp Org", slug: slug() })).json.id;
-    // Invite analyst
     await owner.req("POST", `/api/v1/organisations/${orgId}/invitations`, { email: analyst.email, role: "analyst" });
+    const invToken = linkIn(await mailTo(analyst.email, "invited")).split("/").pop()!;
+    await analyst.req("POST", "/api/v1/invitations/accept", { token: invToken });
+
     const appId = (await owner.req("POST", `/api/v1/organisations/${orgId}/applications`, { name: "Demo App", criticality: "high" })).json.id;
     const envId = (await owner.req("POST", `/api/v1/organisations/${orgId}/applications/${appId}/environments`, { name: "prod", type: "production" })).json.id;
     const intId = (await owner.req("POST", `/api/v1/organisations/${orgId}/integrations`, { application_id: appId, environment_id: envId, name: "SDK", source_type: "typescript_sdk" })).json.id;
@@ -67,7 +69,6 @@ describe("M5 independent policy, step-up approval, freeze, and isolated response
     while (await processNextJob(t.pool)) {}
     incId = (await owner.req("GET", `/api/v1/organisations/${orgId}/incidents`)).json.incidents[0].id;
 
-    // Restricted response DB role (derived from RESPONSE_DATABASE_URL or DATABASE_URL host/port)
     const fallbackUrl = new URL(process.env.DATABASE_URL!);
     fallbackUrl.username = "sentinel_response";
     fallbackUrl.password = "sentinel_response_dev_only";
@@ -75,66 +76,86 @@ describe("M5 independent policy, step-up approval, freeze, and isolated response
   });
   afterAll(async () => { await responsePool.end(); await demo.app.close(); });
 
-  it("blocks human self-approval, executes AI proposal via isolated sentinel_response role, and revokes demo session", async () => {
+  it("enforces default-deny without policy, rejects client-supplied proposer_kind, blocks self-approval, and executes via sentinel_response", async () => {
     const login = await demo.app.inject({ method: "POST", url: "/demo/login", payload: { userId: "compromised-user" } });
     const demoSessId = login.json().id as string;
     expect((await demo.app.inject({ method: "GET", url: "/demo/protected", headers: { "x-demo-session": demoSessId } })).statusCode).toBe(200);
 
-    // Human self-approval forbidden
-    const humanProp = await owner.req("POST", `/api/v1/organisations/${orgId}/responses`, {
-      incident_id: incId, proposer_kind: "human", action: "session.revoke", target_type: "demo_session", target_id: demoSessId,
-    });
-    await owner.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret) });
-    expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${humanProp.json.id}/approve`, {
-      digest: humanProp.json.digest, version: humanProp.json.version,
+    // Default-deny: no active policy yet => 403 policy_denied
+    expect((await analyst.req("POST", `/api/v1/organisations/${orgId}/responses`, {
+      incident_id: incId, action: "session.revoke", target_type: "demo_session", target_id: demoSessId,
     })).status).toBe(403);
 
-    // AI proposal approved by owner with step-up
-    const aiProp = await owner.req("POST", `/api/v1/organisations/${orgId}/responses`, {
+    // Create active policy
+    const pol = await owner.req("POST", `/api/v1/organisations/${orgId}/policies`, { name: "Default Policy", allowed_actions: ["session.revoke"] });
+    expect(pol.status).toBe(201);
+    policyId = pol.json.id;
+
+    // Human-facing endpoint rejects client-supplied proposer_kind='ai'
+    expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses`, {
       incident_id: incId, proposer_kind: "ai", action: "session.revoke", target_type: "demo_session", target_id: demoSessId,
+    })).status).toBe(400);
+
+    // Owner's own proposal cannot be self-approved
+    const ownerProp = await owner.req("POST", `/api/v1/organisations/${orgId}/responses`, {
+      incident_id: incId, action: "session.revoke", target_type: "demo_session", target_id: demoSessId,
     });
-    expect(aiProp.status).toBe(201);
-    const appRes = await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${aiProp.json.id}/approve`, {
-      digest: aiProp.json.digest, version: aiProp.json.version,
+    expect(ownerProp.json.proposer_kind).toBe("human");
+    await owner.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret) });
+    expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${ownerProp.json.id}/approve`, {
+      digest: ownerProp.json.digest, version: ownerProp.json.version,
+    })).status).toBe(403);
+
+    // Analyst proposes -> Owner approves with step-up -> isolated response-worker revokes demo session
+    const analystProp = await analyst.req("POST", `/api/v1/organisations/${orgId}/responses`, {
+      incident_id: incId, action: "session.revoke", target_type: "demo_session", target_id: demoSessId,
+    });
+    expect(analystProp.status).toBe(201);
+    expect(analystProp.json.proposer_kind).toBe("human");
+    const appRes = await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${analystProp.json.id}/approve`, {
+      digest: analystProp.json.digest, version: analystProp.json.version,
     });
     expect(appRes.status).toBe(200);
     expect(appRes.json.status).toBe("queued");
 
-    // Isolated response-worker executes & verifies against demo-app
-    const outcome = await executeResponseJob(responsePool, orgId, aiProp.json.id, demoAdapter(false));
+    const outcome = await executeResponseJob(responsePool, orgId, analystProp.json.id, demoAdapter(false));
     expect(outcome).toBe("verified");
     expect((await demo.app.inject({ method: "GET", url: "/demo/protected", headers: { "x-demo-session": demoSessId } })).statusCode).toBe(401);
   });
 
-  it("policy change invalidates prior proposal; freeze blocks approval; timeout yields outcome_unknown and reconciles", async () => {
-    const pol = await owner.req("POST", `/api/v1/organisations/${orgId}/policies`, { name: "Default Policy", allowed_actions: ["session.revoke"] });
-    const prop = await owner.req("POST", `/api/v1/organisations/${orgId}/responses`, {
-      incident_id: incId, proposer_kind: "ai", action: "session.revoke", target_type: "demo_session", target_id: "sess-x",
-    });
+  it("AI-originated proposal from investigator can be approved by owner; policy change & freeze block; timeout reconciles", async () => {
+    // Run AI investigation -> creates AI-originated proposal for compromised-user
+    const inv = await owner.req("POST", `/api/v1/organisations/${orgId}/incidents/${incId}/investigations`, {});
+    expect(inv.status).toBe(202);
+    while (await processNextJob(t.pool)) {}
+    const props = (await owner.req("GET", `/api/v1/organisations/${orgId}/responses`)).json.proposals;
+    const aiProp = props.find((p: { proposer_kind: string }) => p.proposer_kind === "ai");
+    expect(aiProp).toBeDefined();
+
     // Update policy -> invalidates prior proposal
     await owner.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret) });
-    await owner.req("PATCH", `/api/v1/organisations/${orgId}/policies/${pol.json.id}`, { approval_ttl_seconds: 300 });
-    expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${prop.json.id}/approve`, {
-      digest: prop.json.digest, version: prop.json.version,
+    await owner.req("PATCH", `/api/v1/organisations/${orgId}/policies/${policyId}`, { approval_ttl_seconds: 300 });
+    const fullAi = (await owner.req("GET", `/api/v1/organisations/${orgId}/responses/${aiProp.id}`)).json.proposal;
+    expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${aiProp.id}/approve`, {
+      digest: fullAi.digest, version: fullAi.version,
     })).status).toBe(409);
 
     // Freeze blocks approval
     const login2 = await demo.app.inject({ method: "POST", url: "/demo/login", payload: { userId: "u2" } });
     const sid2 = login2.json().id as string;
-    const prop2 = await owner.req("POST", `/api/v1/organisations/${orgId}/responses`, {
-      incident_id: incId, proposer_kind: "ai", action: "session.revoke", target_type: "demo_session", target_id: sid2,
+    const prop2 = await analyst.req("POST", `/api/v1/organisations/${orgId}/responses`, {
+      incident_id: incId, action: "session.revoke", target_type: "demo_session", target_id: sid2,
     });
     await owner.req("POST", `/api/v1/organisations/${orgId}/automation/freeze`, { reason: "Emergency freeze test" });
     expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${prop2.json.id}/approve`, {
       digest: prop2.json.digest, version: prop2.json.version,
     })).status).toBe(409);
 
-    // Unfreeze, approve, simulate timeout after external revoke -> outcome_unknown -> reconcile
+    // Unfreeze, approve, simulate timeout -> outcome_unknown -> reconcile
     await owner.req("POST", `/api/v1/organisations/${orgId}/automation/unfreeze`, {});
     expect((await owner.req("POST", `/api/v1/organisations/${orgId}/responses/${prop2.json.id}/approve`, {
       digest: prop2.json.digest, version: prop2.json.version,
     })).status).toBe(200);
-    // Simulate that external revoke actually happened, then response-worker timed out reading reply:
     await demo.app.inject({ method: "POST", url: `/sentinel/sessions/${sid2}/revoke`, headers: { "x-sentinel-adapter-secret": DEMO_SECRET } });
     expect(await executeResponseJob(responsePool, orgId, prop2.json.id, demoAdapter(true))).toBe("outcome_unknown");
 

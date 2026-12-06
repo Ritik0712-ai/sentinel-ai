@@ -1,12 +1,12 @@
 # Checkpoint
-- Status: M0-M3, M5-M7 VERIFIED locally; M4 VERIFIED with deterministic CI adapter (live Ollama pull blocked in sandbox proxy by TLS cert — see B02); M8 IN_PROGRESS (local release packaging, backup/restore drill, real-browser E2E, and platform operator routes VERIFIED; hosted demo not provisioned).
+- Status: M0-M3, M5-M7 VERIFIED locally; M4 VERIFIED with deterministic CI adapter (no models found in `ollama list` in this session — live Ollama verification pending model availability in `OLLAMA_HOST`); M8 local R1 gates VERIFIED (encrypted backup/restore drill, Playwright real-browser E2E across incidents/AI/responses/reports, design system tokens, default-deny response policies, server-derived proposal provenance, strengthened AI grounding).
 - Latest verification run:
   - `pnpm build` (all 9 packages) -> exit 0.
   - `pnpm typecheck` (all 9 packages) -> exit 0.
-  - `pnpm test` (`@sentinel/config` 2/2, `@sentinel/sdk` 4/4, `@sentinel/api` unit 155/155) -> exit 0.
-  - `pnpm --filter @sentinel/api exec vitest run` -> 11 files, 186 tests pass (M1-M7 + platform operator + adversarial security/AI checks).
-  - Real-browser E2E (`node scripts/browser-e2e.mjs` against live Next.js + Fastify + Postgres + Mailpit) -> `BROWSER_E2E_PASS` (8/8 steps, 0 page errors).
-  - Backup & restore drill (`./scripts/backup.sh` + `./scripts/restore-drill.sh`) -> `Restore drill OK: organisations=95 rls_tables=43`.
-- NOT verified: live Ollama inference/embeddings (B02), Google OAuth (B09), free hosted demo deployment (B03/B04).
+  - `pnpm test` (`@sentinel/config` 2/2, `@sentinel/sdk` 4/4, `@sentinel/api` unit 156/156) -> exit 0.
+  - `pnpm --filter @sentinel/api exec vitest run` -> 11 files, 187 tests pass (M1-M7 + platform operator + default-deny policy + provenance + AI grounding/adversarial checks).
+  - Real-browser E2E (`node scripts/browser-e2e.mjs` against live Next.js + Fastify + Postgres + Mailpit) -> `BROWSER_E2E_PASS` (8/8 steps: signup, Mailpit verify, signin, org create, MFA banner, TOTP enrolment + active sessions, app/env/policy/incident creation, AI investigation, copilot, response proposal + rejection, report generation, sign-out; 0 page errors).
+  - Encrypted backup & restore drill (`BACKUP_PASSPHRASE=... ./scripts/backup.sh && ./scripts/restore-drill.sh`) -> `Encrypted restore drill OK: organisations=126 rls_tables=43 sentinel_app_no_ctx=0 sentinel_response_denied=true`.
+- NOT verified: live Ollama inference/embeddings (models not present in `ollama list` on `~/.local/bin/ollama`; `verify-ollama.mjs` returned 404 on `/api/embeddings`), Google OAuth (B09), free hosted demo deployment (B03/B04).
 - Customer release: **BLOCKED** (B04, B05, B06).
-- Next: Owner pulls `qwen2.5:1.5b` + `all-minilm` outside sandbox proxy and runs `node scripts/verify-ollama.mjs`; then optional free hosted demo (M8) if desired.
+- Next: Confirm `OLLAMA_MODELS` / pull `qwen2.5:1.5b` + `all-minilm` on the host Ollama server and run `node scripts/verify-ollama.mjs` + full live-AI SDK->response flow; optionally provision a zero-cost synthetic hosted demo (M8).

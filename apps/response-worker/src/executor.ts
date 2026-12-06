@@ -46,13 +46,18 @@ export async function executeResponseJob(pool: pg.Pool, orgId: string, proposalI
     const expectedDigest = proposalDigest({ action: prop.action, targetType: prop.target_type, targetId: prop.target_id, parameters: prop.parameters ?? {} });
     if (prop.digest !== expectedDigest) throw new Error("digest_mismatch");
 
-    if (prop.policy_id) {
-      const pol = await c.query("select status, current_version from governance.security_policies where organisation_id=$1 and id=$2", [orgId, prop.policy_id]);
-      if (!pol.rows[0] || pol.rows[0].status !== "active" || pol.rows[0].current_version !== prop.policy_version) {
-        await c.query("update governance.response_proposals set status='cancelled', updated_at=now() where id=$1", [proposalId]);
-        await c.query("commit");
-        return "invalidated_by_policy_change";
-      }
+    if (!prop.policy_id) {
+      await c.query("update governance.response_proposals set status='cancelled', updated_at=now() where id=$1", [proposalId]);
+      await c.query("commit");
+      return "missing_policy";
+    }
+    const pol = await c.query(
+      "select p.status, p.current_version, v.allowed_actions from governance.security_policies p join governance.policy_versions v on v.policy_id=p.id and v.version=p.current_version where p.organisation_id=$1 and p.id=$2",
+      [orgId, prop.policy_id]);
+    if (!pol.rows[0] || pol.rows[0].status !== "active" || pol.rows[0].current_version !== prop.policy_version || !(pol.rows[0].allowed_actions as string[]).includes(prop.action)) {
+      await c.query("update governance.response_proposals set status='cancelled', updated_at=now() where id=$1", [proposalId]);
+      await c.query("commit");
+      return "invalidated_by_policy_change";
     }
 
     const appR = await c.query(

@@ -28,6 +28,28 @@ describe("Security & AI adversarial checks", () => {
     const check = validateReportCitations(injectedReport, bundle);
     expect(check.ok).toBe(false);
     expect(check.badIds).toEqual(["org-b-secret-event-id"]);
+    expect(check.reasons).toContain("invalid_citations");
+  });
+
+  it("rejects ungrounded rule claims, unsafe HTML/SQL payloads, and missing uncertainty on empty events", () => {
+    const bundle = {
+      incident: { id: "inc-1", title: "Test", severity: "low", status: "detected" },
+      alerts: [{ id: "al-1", rule_id: "RULE-01", title: "Auth failures", severity: "medium", actor_id: "bob" }],
+      events: [],
+      knowledge: [],
+    };
+    const r = validateReportCitations({
+      summary: "Summary <script>alert(1)</script>",
+      observed_facts: [{ claim: "RULE-99 fired for bob", evidence_ids: ["al-1"] }],
+      timeline: [],
+      suspected_explanation: null,
+      alternatives: [],
+      unknowns: [],
+      recommended_actions: [],
+      citations: ["al-1"],
+    }, bundle);
+    expect(r.ok).toBe(false);
+    expect(r.reasons).toEqual(expect.arrayContaining(["ungrounded_rule:RULE-99", "unsafe_output_in_narrative", "missing_uncertainty_for_empty_events"]));
   });
 
   it("deterministic provider never echoes arbitrary injected IDs as citations", async () => {
