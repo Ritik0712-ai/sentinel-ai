@@ -67,8 +67,11 @@ describe("M5 independent policy, step-up approval, freeze, and isolated response
     while (await processNextJob(t.pool)) {}
     incId = (await owner.req("GET", `/api/v1/organisations/${orgId}/incidents`)).json.incidents[0].id;
 
-    // Restricted response DB role
-    responsePool = new pg.Pool({ connectionString: "postgres://sentinel_response:sentinel_response_dev_only@127.0.0.1:54329/sentinel" });
+    // Restricted response DB role (derived from RESPONSE_DATABASE_URL or DATABASE_URL host/port)
+    const fallbackUrl = new URL(process.env.DATABASE_URL!);
+    fallbackUrl.username = "sentinel_response";
+    fallbackUrl.password = "sentinel_response_dev_only";
+    responsePool = new pg.Pool({ connectionString: process.env.RESPONSE_DATABASE_URL ?? fallbackUrl.toString() });
   });
   afterAll(async () => { await responsePool.end(); await demo.app.close(); });
 

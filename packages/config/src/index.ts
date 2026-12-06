@@ -11,6 +11,8 @@ const schema = z.object({
   MAIL_FROM: z.string().default("Sentinel AI <no-reply@sentinel.local>"),
   /** Runtime (non-owner, RLS-subject) DB URL. Falls back to DATABASE_URL only in tests. */
   APP_DATABASE_URL: z.string().url().optional(),
+  /** Restricted response-worker DB URL (sentinel_response role). */
+  RESPONSE_DATABASE_URL: z.string().url().optional(),
 });
 export type Env = z.infer<typeof schema>;
 

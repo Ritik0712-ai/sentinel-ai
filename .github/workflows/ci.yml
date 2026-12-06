@@ -16,6 +16,7 @@ jobs:
     env:
       DATABASE_URL: postgres://sentinel:sentinel_dev_only@127.0.0.1:5432/sentinel
       APP_DATABASE_URL: postgres://sentinel_app:sentinel_app_dev_only@127.0.0.1:5432/sentinel
+      RESPONSE_DATABASE_URL: postgres://sentinel_response:sentinel_response_dev_only@127.0.0.1:5432/sentinel
       AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
       PUBLIC_BASE_URL: http://localhost:3000
     steps:
