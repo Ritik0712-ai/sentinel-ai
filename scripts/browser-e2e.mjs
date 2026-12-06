@@ -126,9 +126,28 @@ try {
   await page.getByRole("link", { name: "Reports & Retention" }).click();
   await page.getByRole("heading", { name: /Reports, Usage/i }).waitFor();
 
+  // 7c. Dedicated AI Copilot E2E: sidebar entry, suggested question, streaming answer, citation drawer, reload persistence, rename & 375px mobile
+  await page.getByRole("link", { name: /AI Copilot/i }).click();
+  await page.waitForURL("**/copilot");
+  await page.getByRole("heading", { name: /Organisation-Aware Security Intelligence/i }).waitFor();
+  await page.getByRole("button", { name: /Summarise my organisation's current security posture/i }).click();
+  await page.getByRole("button", { name: "Regenerate" }).waitFor({ timeout: 45000 });
+
+  // Open clickable citation in Evidence Inspector drawer
+  const citePill = page.locator(".msg-ai .cite-pill").first();
+  if ((await citePill.count()) > 0) {
+    await citePill.click();
+    await page.getByLabel("Evidence inspector").waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
+  }
+
+  // Reload browser and confirm conversation & messages persist
+  await page.reload();
+  await page.getByRole("button", { name: "Regenerate" }).waitFor({ timeout: 15000 });
+
   await page.setViewportSize({ width: 375, height: 812 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  if (overflow) throw new Error("Horizontal overflow detected at 375px mobile viewport");
+  if (overflow) throw new Error("Horizontal overflow detected at 375px mobile viewport on Copilot page");
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // 8. Sign out

@@ -1,14 +1,15 @@
 # Checkpoint
-- Status: M0-M8 (Local R1 Flagship) VERIFIED locally. M9 (commercial customer release) BLOCKED on external dependencies (B04, B05, B06, B09). Optional free hosted demo not provisioned (B03, B04).
+- Status: M0-M8 (Local R1 Flagship + Dedicated Organisation-Aware AI Copilot) VERIFIED locally. M9 (commercial customer release) BLOCKED on external dependencies (B04, B05, B06, B09). Optional free hosted demo not provisioned (B03, B04).
+- Dedicated AI Copilot implemented & verified:
+  - Migration `0013_copilot_threads.sql` (`intelligence.copilot_threads`, `intelligence.copilot_messages` w/ forced tenant + owner RLS & indexes).
+  - `@sentinel/ai` (`packages/ai/src/copilot.ts`, `provider.ts`): streaming chat (`OllamaProvider.streamChat`), bounded 10-domain workspace security retrieval (apps/envs, incidents, rules/alerts, telemetry, context baseline, integration health, hybrid pgvector/FTS knowledge RAG, policies/freezes/responses, audit records w/ `audit.read` ACL, reports w/ `report.export` ACL), non-transactional inference, citation/grounding/XSS/injection validation, and RBAC revalidation on thread reopen.
+  - Fastify API (`apps/api/src/intelligence/copilot-routes.ts`): `/copilot/bootstrap`, `/copilot/threads`, `/copilot/threads/:threadId` (GET/PATCH/DELETE), `/copilot/threads/:threadId/messages` (JSON & SSE streaming, `AbortController` cancel, regenerate, concurrency & rate limits), `/copilot/evidence/:kind/:id` live inspector.
+  - Web UI (`/app/[orgId]/copilot` + `CopilotMarkdown` + prominent `AppShell` sidebar entry + contextual "Ask AI" deep-links across Overview, Incidents, Events, Responses).
 - Latest verification run:
-  - Live Ollama (`qwen2.5:1.5b` + `all-minilm` on `localhost:11434`):
-    - `node scripts/verify-ollama.mjs` -> `Embed OK: dim=384 latency=949ms`, `Report OK: latency=8428ms`.
-    - `pnpm --filter @sentinel/api exec tsx ../../scripts/verify-live-ai-workflow.mjs` (SDK -> ingest -> detection -> incident -> knowledge RAG w/ `all-minilm` -> `qwen2.5:1.5b` investigation -> `qwen2.5:1.5b` copilot) -> `LIVE_AI_INVESTIGATION: completed provider: ollama model: qwen2.5:1.5b validation: valid citations: 2`, `LIVE_AI_COPILOT: 200 answer: alice citations: [3 UUIDs]`.
-  - `pnpm build` (all 9 packages, 15 Next.js routes) -> exit 0.
+  - `pnpm build` (all 9 packages, 16 Next.js routes) -> exit 0.
   - `pnpm typecheck` (all 9 packages) -> exit 0.
   - `pnpm test` (`@sentinel/config` 2/2, `@sentinel/sdk` 4/4, `@sentinel/api` unit 156/156) -> exit 0.
-  - `pnpm --filter @sentinel/api exec vitest run` -> 11 files, 187 tests pass (M1-M7 + platform operator + default-deny policy + provenance + AI grounding/adversarial checks).
-  - Real-browser E2E (`node scripts/browser-e2e.mjs` against live Next.js + Fastify + Postgres + Mailpit) -> `BROWSER_E2E_PASS` (all 8 steps + Events, Rules, Knowledge, Responses, Reports pages + 375px mobile responsive check, 0 page errors).
-  - Encrypted backup & restore drill (`BACKUP_PASSPHRASE=... ./scripts/backup.sh && ./scripts/restore-drill.sh`) -> `Encrypted restore drill OK: organisations=126 rls_tables=43 sentinel_app_no_ctx=0 sentinel_response_denied=true`.
-- Hosted demo: Not provisioned (no zero-cost cloud provider/verified sender configured; B03/B04).
-- Customer release: **BLOCKED** (B04, B05, B06, B09).
+  - `pnpm --filter @sentinel/api exec vitest run` -> 12 files, 190 tests pass (incl. `copilot.int.test.ts` testing persistence, SSE, rename/regenerate/delete, viewer 403, per-app grant enforcement & reopen revalidation, cross-tenant/cross-user 404, fabricated ref stripping).
+  - Live Ollama Copilot (`scripts/verify-copilot-ollama.mjs` w/ `qwen2.5:1.5b` + `all-minilm`) -> `LIVE_OLLAMA_COPILOT_PASS` (`latency_ms: 1869..2724`) + `OFFLINE_ERROR_STATE_PASS: 503 ai_unavailable`.
+  - Real-browser E2E (`node scripts/browser-e2e.mjs` against live Ollama-backed Next.js + Fastify + Postgres + Mailpit) -> `BROWSER_E2E_PASS` (including `/copilot` streaming, clickable citation Evidence Inspector drawer, reload persistence, and 375px mobile responsive layout; 0 page errors).
+- Hosted demo: Not provisioned (B03/B04). Customer release: **BLOCKED** (B04, B05, B06, B09).

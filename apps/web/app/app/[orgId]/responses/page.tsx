@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, use } from "react";
+import Link from "next/link";
 import { api, errMsg } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
 
@@ -39,7 +40,12 @@ export default function ResponsesPage({ params }: { params: Promise<{ orgId: str
 
   return (
     <AppShell orgId={orgId}>
-      <h1>Responses, Policies &amp; Freeze</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <h1>Responses, Policies &amp; Freeze</h1>
+        <Link href={`/app/${orgId}/copilot?prompt=${encodeURIComponent("What immediate containment actions should I consider under our response policy?")}`} className="cite-pill" style={{ textDecoration: "none" }}>
+          ✦ Ask AI for containment guidance
+        </Link>
+      </div>
       <p role="status" className="okm">{msg}</p><p role="alert" className="err">{err}</p>
       <div className="card row">
         <div><label htmlFor="su">Authenticator code (required for approve / freeze)</label><input id="su" value={totp} onChange={(e) => setTotp(e.target.value)} inputMode="numeric" placeholder="123456" /></div>

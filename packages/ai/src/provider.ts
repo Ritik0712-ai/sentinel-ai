@@ -23,11 +23,17 @@ export class AiUnavailableError extends Error {
   constructor(msg: string) { super(msg); }
 }
 
+export interface ChatTurn {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
 export interface AiProvider {
   name: string;
   model: string;
   generateReport(bundle: EvidenceBundle, promptTemplate: string): Promise<StructuredReport>;
   answerCopilot(question: string, bundle: EvidenceBundle): Promise<{ answer: string; citations: string[]; unknowns: string[] }>;
+  streamChat(messages: ChatTurn[], opts?: { signal?: AbortSignal; onDelta?: (delta: string) => void }): Promise<string>;
   embed(text: string): Promise<number[]>;
 }
 
@@ -72,6 +78,24 @@ export class DeterministicTestProvider implements AiProvider {
       citations,
       unknowns: citations.length === 0 ? ["No evidence records available in scope"] : [],
     };
+  }
+
+  async streamChat(messages: ChatTurn[], opts?: { signal?: AbortSignal; onDelta?: (delta: string) => void }): Promise<string> {
+    if (opts?.signal?.aborted) throw new Error("aborted");
+    const sys = messages.find((m) => m.role === "system")?.content ?? "";
+    const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    const priorUsers = messages.filter((m) => m.role === "user").slice(0, -1).map((m) => m.content);
+    const refs = [...sys.matchAll(/\[((?:INC|AL|EV|DOC|APP|INT|POL|RES|AUD|REP)-\d+)\]/g)].map((m) => m[1]!);
+    const uniqueRefs = [...new Set(refs)].slice(0, 4);
+    const citeStr = uniqueRefs.map((r) => `[${r}]`).join(" ");
+    const out = uniqueRefs.length > 0
+      ? `### Observed Facts\n- Workspace telemetry retrieved ${uniqueRefs.length} authorised reference(s): ${citeStr}.\n- Current query: "${lastUser.slice(0, 120)}"${priorUsers.length ? ` (continuing ${priorUsers.length} prior turn(s))` : ""}.\n\n### Assessment\n- Activity in ${citeStr} warrants analyst review against declared context.\n\n### Unknowns\n- External identity-provider logs outside ingested telemetry remain unknown.\n\n### Recommended Actions\n- Inspect cited evidence ${citeStr} and, if unauthorised access is confirmed, propose a policy-controlled response.`
+      : `### Observed Facts\n- No matching security incidents, alerts, or events were found in your authorised scope for "${lastUser.slice(0, 100)}".\n\n### Unknowns\n- Insufficient evidence exists in the selected scope to confirm a threat; verify integration health and telemetry coverage.`;
+    for (const part of out.match(/.{1,40}/gs) ?? [out]) {
+      if (opts?.signal?.aborted) throw new Error("aborted");
+      opts?.onDelta?.(part);
+    }
+    return out;
   }
 
   async embed(text: string): Promise<number[]> {
@@ -127,6 +151,54 @@ You MUST cite ONLY IDs from allowed_ids. Do not invent IDs.`,
       JSON.stringify({ question, allowed_ids: validIds, untrusted_evidence: bundle }),
     );
     return z.object({ answer: z.string(), citations: z.array(z.string()), unknowns: z.array(z.string()) }).parse(JSON.parse(raw));
+  }
+
+  async streamChat(messages: ChatTurn[], opts?: { signal?: AbortSignal; onDelta?: (delta: string) => void }): Promise<string> {
+    const timeout = AbortSignal.timeout(60_000);
+    const signal = opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: this.model,
+          stream: true,
+          options: { temperature: 0.2, num_ctx: 4096, num_predict: 900 },
+          messages,
+        }),
+        signal,
+      });
+    } catch (e) {
+      if (opts?.signal?.aborted) throw e;
+      throw new AiUnavailableError("Local Ollama service unreachable");
+    }
+    if (!res.ok || !res.body) throw new AiUnavailableError(`Ollama returned ${res.status}`);
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let full = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const j = JSON.parse(line) as { message?: { content?: string } };
+          const piece = j.message?.content ?? "";
+          if (piece) {
+            full += piece;
+            opts?.onDelta?.(piece);
+          }
+        } catch { /* ignore partial line */ }
+      }
+    }
+    if (!full.trim()) throw new AiUnavailableError("Empty Ollama response");
+    return full;
   }
 
   async embed(text: string): Promise<number[]> {

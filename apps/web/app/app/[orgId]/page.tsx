@@ -98,7 +98,15 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   const allEnvOpts = apps.flatMap((a) => (envs[a.id] ?? []).map((en) => ({ val: `${a.id}:${en.id}`, label: `${a.name} / ${en.name} (${en.type})` })));
 
   return (<AppShell orgId={orgId} orgName={org.name} role={org.role}>
-    <h1>{org.name}</h1><p>Your role: <b>{org.role}</b></p>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+      <div>
+        <h1>{org.name}</h1>
+        <p style={{ margin: 0 }}>Your role: <b>{org.role}</b></p>
+      </div>
+      <Link href={`/app/${orgId}/copilot`} className="cite-pill" style={{ textDecoration: "none", padding: "8px 14px", fontSize: 14 }}>
+        ✦ Ask AI Copilot
+      </Link>
+    </div>
     {mfaNeeded && <p className="card err" role="alert">Your role requires two-factor authentication. <Link href="/account/security">Enrol TOTP</Link> to use management features.</p>}
     <p role="status" className="okm">{note}</p><p role="alert" className="err">{err}</p>
     {issuedKey && <div className="card"><b>Ingest API key (copy now — never shown again):</b><p><code>{issuedKey}</code></p></div>}
@@ -146,8 +154,10 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
       <button>Issue ingest key</button></div></form>}
 
     <h2>Incidents</h2>
-    <div className="card">{incidents.length === 0 ? <p>No incidents detected.</p> : <table><thead><tr><th>Title</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>
-      {incidents.map((inc) => <tr key={inc.id}><td><Link href={`/app/${orgId}/incidents/${inc.id}`}>{inc.title}</Link></td><td>{inc.severity}</td><td>{inc.status}</td><td>{new Date(inc.updated_at).toLocaleString()}</td></tr>)}
+    <div className="card">{incidents.length === 0 ? <p>No incidents detected.</p> : <table><thead><tr><th>Title</th><th>Severity</th><th>Status</th><th>Updated</th><th /></tr></thead><tbody>
+      {incidents.map((inc) => <tr key={inc.id}><td><Link href={`/app/${orgId}/incidents/${inc.id}`}>{inc.title}</Link></td><td>{inc.severity}</td><td>{inc.status}</td><td>{new Date(inc.updated_at).toLocaleString()}</td><td>
+        <Link href={`/app/${orgId}/copilot?scope=incident&incidentId=${inc.id}&prompt=${encodeURIComponent(`Explain incident "${inc.title}" and recommend safe next steps.`)}`}>Investigate with AI</Link>
+      </td></tr>)}
     </tbody></table>}</div>
     {allEnvOpts.length > 0 && <form className="card" onSubmit={createIncident}><div className="row">
       <div><label htmlFor="inctarget">App / Env</label><select id="inctarget" name="target">{allEnvOpts.map((o) => <option key={o.val} value={o.val}>{o.label}</option>)}</select></div>

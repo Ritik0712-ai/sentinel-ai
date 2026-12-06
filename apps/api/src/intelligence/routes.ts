@@ -5,6 +5,7 @@ import { AiUnavailableError, chunkText, hybridSearch, selectProvider, toVectorLi
 import { AppError, notFound } from "../errors.js";
 import { writeAudit } from "../audit.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
+import { registerCopilotRoutes } from "./copilot-routes.js";
 
 const uuid = z.string().uuid();
 
@@ -150,4 +151,6 @@ export function registerIntelligenceRoutes(app: FastifyInstance, c: Ctx, scoped:
         throw e;
       }
     }) });
+
+  registerCopilotRoutes(app, c, scoped);
 }

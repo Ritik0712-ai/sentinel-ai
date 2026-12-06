@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, use } from "react";
+import Link from "next/link";
 import { api } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
 
@@ -16,7 +17,12 @@ export default function EventsPage({ params }: { params: Promise<{ orgId: string
   const filtered = events.filter((e) => !filter || e.event_type.includes(filter) || (e.actor_id ?? "").includes(filter));
   return (
     <AppShell orgId={orgId}>
-      <h1>Event Explorer</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <h1>Event Explorer</h1>
+        <Link href={`/app/${orgId}/copilot?prompt=${encodeURIComponent("What suspicious telemetry or authentication anomalies occurred recently?")}`} className="cite-pill" style={{ textDecoration: "none" }}>
+          ✦ Analyse events with AI
+        </Link>
+      </div>
       <div className="card">
         <label htmlFor="efilt">Filter by type or actor</label>
         <input id="efilt" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="e.g. authentication.failure or alice" />

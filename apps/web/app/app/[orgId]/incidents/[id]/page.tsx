@@ -138,6 +138,11 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
 
     <h2>Incident Copilot</h2>
     <div className="card">
+      <p style={{ marginTop: 0 }}>
+        <Link href={`/app/${orgId}/copilot?scope=incident&incidentId=${id}&prompt=${encodeURIComponent(`Analyse incident "${incident.title}", summarise observed facts, unknowns, and containment options.`)}`}>
+          ✦ Open in full multi-turn AI Copilot →
+        </Link>
+      </p>
       <form onSubmit={askCopilot}><div className="row">
         <div><label htmlFor="q">Question</label><input id="q" name="question" required minLength={2} /></div>
         <button>Ask</button>

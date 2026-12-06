@@ -23,6 +23,7 @@ Each row's input is typed/validated; permission defined in PERMISSIONS. Create e
 | POST O/incidents/:id/{assign,comments,resolve,reopen,classify,merge,split} | action-specific data + version -> state/history, related same-scope refs, job if needed |
 | GET O/investigations; POST O/incidents/:id/investigations; GET O/investigations/:id; POST O/investigations/:id/cancel | scoped run + budget reservation/queue; status/report; cancel safely |
 | POST O/incidents/:id/copilot/messages | bounded question -> scoped answer with citations/unknowns or typed failure |
+| GET O/copilot/bootstrap; GET/POST O/copilot/threads; GET/PATCH/DELETE O/copilot/threads/:threadId; POST O/copilot/threads/:threadId/messages; GET O/copilot/evidence/:kind/:id | persistent org/app/env/incident-scoped multi-turn copilot threads, SSE streaming, RBAC-revalidated citations & live evidence inspection |
 | GET/POST O/policies; PATCH O/policies/:id | immutable validated version, audit and approval invalidation |
 | GET/POST O/responses; GET O/responses/:id; POST O/responses/:id/{approve,reject,request-changes,cancel} | allowed target/action/params or digest/version/decision -> proposal/approval + audit/job; never direct execution |
 | GET O/responses/:id/executions | outcome/verification/history, no credentials |

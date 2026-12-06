@@ -25,6 +25,7 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
   const base = `/app/${orgId}`;
   async function signOut() { await api("POST", "/api/auth/sign-out", {}); location.href = "/signin"; }
   const nav = [
+    { href: `${base}/copilot`, label: "✦ AI Copilot", highlight: true },
     { href: base, label: "Overview" },
     { href: `${base}/events`, label: "Events" },
     { href: `${base}/rules`, label: "Rules & Context" },
@@ -40,7 +41,7 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
         <div className="brand">Sentinel AI</div>
         <div className="sub">{orgName ?? "Workspace"} {role && <span className="badge">{role}</span>}</div>
         <nav>
-          {nav.map((n) => <Link key={n.href} href={n.href} className="navlink">{n.label}</Link>)}
+          {nav.map((n) => <Link key={n.href} href={n.href} className={`navlink${n.highlight ? " navlink-ai" : ""}`}>{n.label}</Link>)}
           <Link href="/app" className="navlink">← All Workspaces</Link>
         </nav>
         <div className="sidefoot">

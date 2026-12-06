@@ -48,8 +48,9 @@ export async function processNextJob(
     const r = await c.query<OutboxJob>(
       `with next_job as (
          select id from operations.job_outbox
-         where (status = 'queued' and available_at <= now())
-            or (status = 'processing' and lease_until < now())
+         where job_type = any($2::text[])
+           and ((status = 'queued' and available_at <= now())
+             or (status = 'processing' and lease_until < now()))
          order by available_at, id
          limit 1
          for update skip locked
@@ -63,7 +64,7 @@ export async function processNextJob(
        from next_job
        where o.id = next_job.id
        returning o.id, o.organisation_id, o.job_type, o.payload, o.attempt, o.max_attempts, o.fencing_token::text`,
-      [String(leaseSeconds)]);
+      [String(leaseSeconds), Object.keys(handlers)]);
     job = r.rows[0];
     await c.query("commit");
   } catch (e) {
