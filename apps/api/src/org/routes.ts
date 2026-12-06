@@ -11,8 +11,10 @@ import type { Mailer } from "../auth/mailer.js";
 import * as svc from "./service.js";
 import * as sec from "./security.js";
 import * as apps from "./apps.js";
+import { registerIngestRoutes } from "../ingest/routes.js";
 
 export interface Ctx { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: sec.SecurityPolicy }
+export type ScopedFn = <T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: pg.PoolClient, p: Principal, u: SessionUser) => Promise<T>) => Promise<T>;
 
 const uuid = z.string().uuid();
 const roleEnum = z.enum(ROLES as [string, ...string[]]);
@@ -245,4 +247,6 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
       await apps.setGrant(cl, { orgId: p.orgId, userId: p.userId, appId: appId.data, membershipId: b.data.membershipId, grant: b.data.grant, requestId: req.id });
       return { ok: true };
     }) });
+
+  registerIngestRoutes(app, c, scoped);
 }

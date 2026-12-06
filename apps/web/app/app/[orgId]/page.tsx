@@ -6,21 +6,32 @@ const ROLES = ["admin", "security_manager", "analyst", "developer", "auditor", "
 export default function Org({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params); const base = `/api/v1/organisations/${orgId}`;
   const [org, setOrg] = useState<any>(null); const [members, setMembers] = useState<any[]>([]); const [invs, setInvs] = useState<any[]>([]);
-  const [apps, setApps] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
-  const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [mfaNeeded, setMfaNeeded] = useState(false);
+  const [apps, setApps] = useState<any[]>([]); const [envs, setEnvs] = useState<Record<string, any[]>>({});
+  const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
+  const [issuedKey, setIssuedKey] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [mfaNeeded, setMfaNeeded] = useState(false);
+
   async function load() {
     const o = await api("GET", base);
     if (o.status === 401) { location.href = "/signin"; return; }
     if (!o.ok) { setErr("Workspace not found."); return; }
     setOrg(o.data);
     setMembers((await api("GET", `${base}/members`)).data?.members ?? []);
-    setApps((await api("GET", `${base}/applications`)).data?.applications ?? []);
+    const a = (await api("GET", `${base}/applications`)).data?.applications ?? [];
+    setApps(a);
+    const envMap: Record<string, any[]> = {};
+    for (const app of a) {
+      envMap[app.id] = (await api("GET", `${base}/applications/${app.id}/environments`)).data?.environments ?? [];
+    }
+    setEnvs(envMap);
+    setInts((await api("GET", `${base}/integrations`)).data?.integrations ?? []);
+    setEvents((await api("GET", `${base}/events`)).data?.events ?? []);
     const i = await api("GET", `${base}/invitations`);
     if (i.status === 403 && i.data?.error?.code === "mfa_required") setMfaNeeded(true);
     setInvs(i.data?.invitations ?? []);
     setAudit((await api("GET", `${base}/audit`)).data?.records ?? []);
   }
   useEffect(() => { load(); }, []);
+
   async function invite(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(""); const f = new FormData(e.currentTarget);
     const r = await api("POST", `${base}/invitations`, { email: f.get("email"), role: f.get("role") });
@@ -43,25 +54,75 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     const r = await api("POST", `${base}/applications`, { name: f.get("name"), criticality: f.get("criticality") });
     if (r.ok) { setNote("Application created."); load(); } else setErr(errMsg(r));
   }
+  async function createEnv(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr(""); const f = new FormData(e.currentTarget);
+    const r = await api("POST", `${base}/applications/${f.get("appId")}/environments`, { name: f.get("name"), type: f.get("type") });
+    if (r.ok) { setNote("Environment created."); load(); } else setErr(errMsg(r));
+  }
+  async function createInt(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr(""); const f = new FormData(e.currentTarget);
+    const [appId, envId] = String(f.get("target")).split(":");
+    const r = await api("POST", `${base}/integrations`, { application_id: appId, environment_id: envId, name: f.get("name"), source_type: f.get("source_type") });
+    if (r.ok) { setNote("Integration created."); load(); } else setErr(errMsg(r));
+  }
+  async function issueKey(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr(""); setIssuedKey(""); const f = new FormData(e.currentTarget);
+    const su = await api("POST", "/api/v1/account/step-up", { method: "totp", code: f.get("totp") });
+    if (!su.ok) { setErr(errMsg(su)); return; }
+    const r = await api("POST", `${base}/integrations/${f.get("intId")}/credentials`, {});
+    if (r.ok) { setIssuedKey(r.data.token); setNote("Credential issued (shown once)."); load(); } else setErr(errMsg(r));
+  }
   async function act(method: string, url: string, body?: unknown) {
     const r = await api(method, url, body); if (!r.ok) setErr(errMsg(r)); else { setErr(""); load(); }
   }
   if (err && !org) return <p role="alert" className="err">{err}</p>;
   if (!org) return <p>Loading…</p>;
   const manage = ["owner", "admin"].includes(org.role);
+  const canApp = ["owner", "admin", "security_manager"].includes(org.role);
+  const allEnvOpts = apps.flatMap((a) => (envs[a.id] ?? []).map((en) => ({ val: `${a.id}:${en.id}`, label: `${a.name} / ${en.name} (${en.type})` })));
+
   return (<>
     <p><Link href="/app">← Workspaces</Link></p>
     <h1>{org.name}</h1><p>Your role: <b>{org.role}</b></p>
     {mfaNeeded && <p className="card err" role="alert">Your role requires two-factor authentication. <Link href="/account/security">Enrol TOTP</Link> to use management features.</p>}
     <p role="status" className="okm">{note}</p><p role="alert" className="err">{err}</p>
-    <h2>Applications</h2>
-    <div className="card"><table><thead><tr><th>Name</th><th>Criticality</th><th>Status</th></tr></thead><tbody>
-      {apps.map((a) => <tr key={a.id}><td>{a.name}</td><td>{a.criticality}</td><td>{a.status}</td></tr>)}
+    {issuedKey && <div className="card"><b>Ingest API key (copy now — never shown again):</b><p><code>{issuedKey}</code></p></div>}
+
+    <h2>Applications &amp; Environments</h2>
+    <div className="card"><table><thead><tr><th>Name</th><th>Criticality</th><th>Environments</th></tr></thead><tbody>
+      {apps.map((a) => <tr key={a.id}><td>{a.name}</td><td>{a.criticality}</td><td>{(envs[a.id] ?? []).map((en) => `${en.name} (${en.type})`).join(", ") || "—"}</td></tr>)}
     </tbody></table></div>
-    {["owner", "admin", "security_manager"].includes(org.role) && <form className="card" onSubmit={createApp}><div className="row">
-      <div><label htmlFor="appname">New application</label><input id="appname" name="name" required minLength={2} /></div>
-      <div><label htmlFor="crit">Criticality</label><select id="crit" name="criticality"><option>low</option><option value="medium">medium</option><option>high</option><option>critical</option></select></div>
-      <button>Add app</button></div></form>}
+    {canApp && <>
+      <form className="card" onSubmit={createApp}><div className="row">
+        <div><label htmlFor="appname">New application</label><input id="appname" name="name" required minLength={2} /></div>
+        <div><label htmlFor="crit">Criticality</label><select id="crit" name="criticality"><option>low</option><option value="medium">medium</option><option>high</option><option>critical</option></select></div>
+        <button>Add app</button></div></form>
+      {apps.length > 0 && <form className="card" onSubmit={createEnv}><div className="row">
+        <div><label htmlFor="envapp">Application</label><select id="envapp" name="appId">{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
+        <div><label htmlFor="envname">Env name</label><input id="envname" name="name" placeholder="production" required minLength={2} /></div>
+        <div><label htmlFor="envtype">Type</label><select id="envtype" name="type"><option>production</option><option>staging</option><option>development</option><option>test</option></select></div>
+        <button>Add env</button></div></form>}
+    </>}
+
+    <h2>Integrations &amp; Credentials</h2>
+    <div className="card"><table><thead><tr><th>Name</th><th>Type</th><th>Health</th><th>Accepted</th></tr></thead><tbody>
+      {ints.map((i) => <tr key={i.id}><td>{i.name}</td><td>{i.source_type}</td><td>{i.health_state ?? "awaiting_events"}</td><td>{i.events_accepted ?? 0}</td></tr>)}
+    </tbody></table></div>
+    {canApp && allEnvOpts.length > 0 && <form className="card" onSubmit={createInt}><div className="row">
+      <div><label htmlFor="inttarget">App / Env</label><select id="inttarget" name="target">{allEnvOpts.map((o) => <option key={o.val} value={o.val}>{o.label}</option>)}</select></div>
+      <div><label htmlFor="intname">Integration name</label><input id="intname" name="name" required minLength={2} /></div>
+      <div><label htmlFor="inttype">Source</label><select id="inttype" name="source_type"><option>typescript_sdk</option><option>express</option><option>nextjs</option><option>rest_api</option></select></div>
+      <button>Create integration</button></div></form>}
+    {["owner", "admin", "security_manager", "developer"].includes(org.role) && ints.length > 0 && <form className="card" onSubmit={issueKey}><div className="row">
+      <div><label htmlFor="keyint">Issue key for</label><select id="keyint" name="intId">{ints.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></div>
+      <div><label htmlFor="keytotp">Authenticator code (step-up)</label><input id="keytotp" name="totp" inputMode="numeric" pattern="[0-9]{6}" required /></div>
+      <button>Issue ingest key</button></div></form>}
+
+    <h2>Recent ingested events</h2>
+    <div className="card">{events.length === 0 ? <p>No events yet.</p> : <table><thead><tr><th>Event ID</th><th>Type</th><th>Outcome</th><th>State</th><th>Received</th></tr></thead><tbody>
+      {events.slice(0, 20).map((e) => <tr key={e.id}><td><code>{e.external_event_id}</code></td><td>{e.event_type}</td><td>{e.outcome}</td><td>{e.processing_state}</td><td>{new Date(e.received_at).toLocaleString()}</td></tr>)}
+    </tbody></table>}</div>
+
     <h2>Members</h2>
     <div className="card"><table><thead><tr><th>Email</th><th>Role</th><th /></tr></thead><tbody>
       {members.map((m) => <tr key={m.id}><td>{m.email}</td><td>{m.role}</td><td>
