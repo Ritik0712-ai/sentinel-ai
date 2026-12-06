@@ -12,6 +12,7 @@ import * as svc from "./service.js";
 import * as sec from "./security.js";
 import * as apps from "./apps.js";
 import { registerIngestRoutes } from "../ingest/routes.js";
+import { registerDetectionRoutes } from "../detection/routes.js";
 
 export interface Ctx { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: sec.SecurityPolicy }
 export type ScopedFn = <T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: pg.PoolClient, p: Principal, u: SessionUser) => Promise<T>) => Promise<T>;
@@ -249,4 +250,5 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
     }) });
 
   registerIngestRoutes(app, c, scoped);
+  registerDetectionRoutes(app, c, scoped);
 }

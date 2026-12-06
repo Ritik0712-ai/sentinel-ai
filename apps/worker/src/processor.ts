@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { evaluateEventRules } from "./engine.js";
 
 export interface OutboxJob {
   id: string;
@@ -26,6 +27,7 @@ export async function handleEventProcess(c: pg.PoolClient, job: OutboxJob): Prom
      set status='processed'
      where organisation_id=$1 and id=$2 and status <> 'processed'`,
     [job.organisation_id, receipt_id]);
+  await evaluateEventRules(c, event_id, job.organisation_id);
 }
 
 /**

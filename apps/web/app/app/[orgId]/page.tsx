@@ -7,7 +7,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   const { orgId } = use(params); const base = `/api/v1/organisations/${orgId}`;
   const [org, setOrg] = useState<any>(null); const [members, setMembers] = useState<any[]>([]); const [invs, setInvs] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]); const [envs, setEnvs] = useState<Record<string, any[]>>({});
-  const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
+  const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [incidents, setIncidents] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
   const [issuedKey, setIssuedKey] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [mfaNeeded, setMfaNeeded] = useState(false);
 
   async function load() {
@@ -25,6 +25,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     setEnvs(envMap);
     setInts((await api("GET", `${base}/integrations`)).data?.integrations ?? []);
     setEvents((await api("GET", `${base}/events`)).data?.events ?? []);
+    setIncidents((await api("GET", `${base}/incidents`)).data?.incidents ?? []);
     const i = await api("GET", `${base}/invitations`);
     if (i.status === 403 && i.data?.error?.code === "mfa_required") setMfaNeeded(true);
     setInvs(i.data?.invitations ?? []);
@@ -117,6 +118,11 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
       <div><label htmlFor="keyint">Issue key for</label><select id="keyint" name="intId">{ints.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></div>
       <div><label htmlFor="keytotp">Authenticator code (step-up)</label><input id="keytotp" name="totp" inputMode="numeric" pattern="[0-9]{6}" required /></div>
       <button>Issue ingest key</button></div></form>}
+
+    <h2>Incidents</h2>
+    <div className="card">{incidents.length === 0 ? <p>No incidents detected.</p> : <table><thead><tr><th>Title</th><th>Severity</th><th>Status</th><th>Updated</th></tr></thead><tbody>
+      {incidents.map((inc) => <tr key={inc.id}><td><Link href={`/app/${orgId}/incidents/${inc.id}`}>{inc.title}</Link></td><td>{inc.severity}</td><td>{inc.status}</td><td>{new Date(inc.updated_at).toLocaleString()}</td></tr>)}
+    </tbody></table>}</div>
 
     <h2>Recent ingested events</h2>
     <div className="card">{events.length === 0 ? <p>No events yet.</p> : <table><thead><tr><th>Event ID</th><th>Type</th><th>Outcome</th><th>State</th><th>Received</th></tr></thead><tbody>
