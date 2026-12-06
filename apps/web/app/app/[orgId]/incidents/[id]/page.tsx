@@ -7,6 +7,9 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
   const { orgId, id } = use(params);
   const base = `/api/v1/organisations/${orgId}/incidents/${id}`;
   const [data, setData] = useState<any>(null);
+  const [invs, setInvs] = useState<any[]>([]);
+  const [report, setReport] = useState<any>(null);
+  const [copAnswer, setCopAnswer] = useState<any>(null);
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
 
@@ -15,8 +18,30 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     if (r.status === 401) { location.href = "/signin"; return; }
     if (!r.ok) { setErr(errMsg(r)); return; }
     setData(r.data);
+    const ir = await api("GET", `${base}/investigations`);
+    if (ir.ok) {
+      setInvs(ir.data.investigations ?? []);
+      const done = ir.data.investigations?.find((x: any) => x.status === "completed");
+      if (done) {
+        const det = await api("GET", `/api/v1/organisations/${orgId}/investigations/${done.id}`);
+        if (det.ok) setReport(det.data.report);
+      }
+    }
   }
   useEffect(() => { load(); }, []);
+
+  async function startInvestigation() {
+    setErr("");
+    const r = await api("POST", `${base}/investigations`, {});
+    if (r.ok) { setNote("Investigation queued."); load(); } else setErr(errMsg(r));
+  }
+
+  async function askCopilot(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr("");
+    const f = new FormData(e.currentTarget);
+    const r = await api("POST", `${base}/copilot/messages`, { question: f.get("question") });
+    if (r.ok) setCopAnswer(r.data); else setErr(errMsg(r));
+  }
 
   async function comment(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr("");
@@ -73,6 +98,26 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     <div className="card">
       {comments.map((c: any) => <p key={c.id}><b>{c.author_id.slice(0, 8)}</b> ({new Date(c.created_at).toLocaleString()}): {c.body}</p>)}
       <form onSubmit={comment}><label htmlFor="cbody">Add note</label><input id="cbody" name="body" required /><button>Post</button></form>
+    </div>
+
+    <h2>AI Investigation</h2>
+    <div className="card">
+      <button onClick={startInvestigation}>Run AI investigation</button>
+      {invs.length > 0 && <p>Latest run: <b>{invs[0].status}</b> ({invs[0].provider} / {invs[0].model})</p>}
+      {report && <>
+        <p><b>Summary:</b> {report.summary}</p>
+        <p><b>Suspected explanation:</b> {report.suspected_explanation ?? "None"}</p>
+        <p><b>Citations:</b> {(report.citations ?? []).join(", ")}</p>
+      </>}
+    </div>
+
+    <h2>Incident Copilot</h2>
+    <div className="card">
+      <form onSubmit={askCopilot}><div className="row">
+        <div><label htmlFor="q">Question</label><input id="q" name="question" required minLength={2} /></div>
+        <button>Ask</button>
+      </div></form>
+      {copAnswer && <p><b>Answer:</b> {copAnswer.answer} <br /><small>Citations: {(copAnswer.citations ?? []).join(", ")}</small></p>}
     </div>
 
     <h2>Timeline</h2>

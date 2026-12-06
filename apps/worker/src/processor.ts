@@ -1,11 +1,12 @@
 import type pg from "pg";
+import { runInvestigation } from "@sentinel/ai";
 import { evaluateEventRules } from "./engine.js";
 
 export interface OutboxJob {
   id: string;
   organisation_id: string;
   job_type: string;
-  payload: { event_id: string; receipt_id: string; request_id?: string };
+  payload: { event_id?: string; receipt_id?: string; investigation_id?: string; request_id?: string };
   attempt: number;
   max_attempts: number;
   fencing_token: string;
@@ -13,10 +14,9 @@ export interface OutboxJob {
 
 export type JobHandler = (c: pg.PoolClient, job: OutboxJob) => Promise<void>;
 
-/** Default M2 event.process handler: normalises state & marks receipt processed atomically. */
 export async function handleEventProcess(c: pg.PoolClient, job: OutboxJob): Promise<void> {
   const { event_id, receipt_id } = job.payload;
-  // Idempotent update: if already processed, no-op
+  if (!event_id || !receipt_id) return;
   await c.query(
     `update telemetry.event_processing_state
      set state='processed', attempt=$2, version=version+1, updated_at=now()
@@ -30,13 +30,14 @@ export async function handleEventProcess(c: pg.PoolClient, job: OutboxJob): Prom
   await evaluateEventRules(c, event_id, job.organisation_id);
 }
 
-/**
- * Claims one due job (or expired lease) with FOR UPDATE SKIP LOCKED and increments fencing_token.
- * Runs handler inside tenant RLS context, then marks completed (with fencing token check) or schedules retry/DLQ.
- */
+export async function handleInvestigationRun(c: pg.PoolClient, job: OutboxJob): Promise<void> {
+  if (!job.payload.investigation_id) return;
+  await runInvestigation(c, job.organisation_id, job.payload.investigation_id);
+}
+
 export async function processNextJob(
   pool: pg.Pool,
-  handlers: Record<string, JobHandler> = { "event.process": handleEventProcess },
+  handlers: Record<string, JobHandler> = { "event.process": handleEventProcess, "investigation.run": handleInvestigationRun },
   leaseSeconds = 30,
 ): Promise<boolean> {
   const c = await pool.connect();
