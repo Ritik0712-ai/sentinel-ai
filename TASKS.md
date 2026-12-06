@@ -10,9 +10,9 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 | M3 | Telemetry, context, deterministic detection and incidents | VERIFIED (local API/DB/worker + web build) |
 | M4 | Local AI provider, RAG, investigator and copilot | VERIFIED (deterministic CI adapter; live Ollama pending B02) |
 | M5 | Independent policy, approval and isolated response | VERIFIED (local API/DB/response-worker/demo-app) |
-| M6 | Remaining UI, notifications, reports, docs and governance | IN_PROGRESS |
-| M7 | Usage, operator controls, resilience and full regression | TODO |
-| M8 | Local release and optional free hosted demo | TODO |
+| M6 | Remaining UI, notifications, reports, docs and governance | VERIFIED (local API/DB + web build) |
+| M7 | Usage, operator controls, resilience and full regression | VERIFIED (local org usage/retention/export/SSE + full regression; platform operator UI/routes pending M8) |
+| M8 | Local release and optional free hosted demo | TODO (next) |
 | M9 | Customer validation and commercial release gates | BLOCKED |
 
 Expand only the active milestone into small tasks with requirement IDs, affected files and checks. See docs/IMPLEMENTATION_PLAN.md. Do not count tests or commits as features.

@@ -7,7 +7,8 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   const { orgId } = use(params); const base = `/api/v1/organisations/${orgId}`;
   const [org, setOrg] = useState<any>(null); const [members, setMembers] = useState<any[]>([]); const [invs, setInvs] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]); const [envs, setEnvs] = useState<Record<string, any[]>>({});
-  const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [incidents, setIncidents] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
+  const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [incidents, setIncidents] = useState<any[]>([]);
+  const [dash, setDash] = useState<any>(null); const [proposals, setProposals] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
   const [issuedKey, setIssuedKey] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [mfaNeeded, setMfaNeeded] = useState(false);
 
   async function load() {
@@ -26,6 +27,8 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     setInts((await api("GET", `${base}/integrations`)).data?.integrations ?? []);
     setEvents((await api("GET", `${base}/events`)).data?.events ?? []);
     setIncidents((await api("GET", `${base}/incidents`)).data?.incidents ?? []);
+    setDash((await api("GET", `${base}/dashboard`)).data ?? null);
+    setProposals((await api("GET", `${base}/responses`)).data?.proposals ?? []);
     const i = await api("GET", `${base}/invitations`);
     if (i.status === 403 && i.data?.error?.code === "mfa_required") setMfaNeeded(true);
     setInvs(i.data?.invitations ?? []);
@@ -88,6 +91,18 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     {mfaNeeded && <p className="card err" role="alert">Your role requires two-factor authentication. <Link href="/account/security">Enrol TOTP</Link> to use management features.</p>}
     <p role="status" className="okm">{note}</p><p role="alert" className="err">{err}</p>
     {issuedKey && <div className="card"><b>Ingest API key (copy now — never shown again):</b><p><code>{issuedKey}</code></p></div>}
+
+    {dash && <div className="card row">
+      <div><b>Events</b><br />{dash.events_total}</div>
+      <div><b>Alerts</b><br />{dash.alerts_total}</div>
+      <div><b>Open incidents</b><br />{dash.open_incidents}</div>
+      <div><b>Pending approvals</b><br />{dash.pending_proposals}</div>
+    </div>}
+
+    <h2>Response Proposals ({proposals.length})</h2>
+    <div className="card">{proposals.length === 0 ? <p>No response proposals.</p> : <table><thead><tr><th>Action</th><th>Target</th><th>Status</th><th>Proposer</th></tr></thead><tbody>
+      {proposals.map((pr) => <tr key={pr.id}><td><code>{pr.action}</code></td><td><code>{pr.target_id}</code></td><td>{pr.status}</td><td>{pr.proposer_kind}</td></tr>)}
+    </tbody></table>}</div>
 
     <h2>Applications &amp; Environments</h2>
     <div className="card"><table><thead><tr><th>Name</th><th>Criticality</th><th>Environments</th></tr></thead><tbody>

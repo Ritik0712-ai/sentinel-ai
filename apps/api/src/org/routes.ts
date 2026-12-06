@@ -15,6 +15,7 @@ import { registerIngestRoutes } from "../ingest/routes.js";
 import { registerDetectionRoutes } from "../detection/routes.js";
 import { registerIntelligenceRoutes } from "../intelligence/routes.js";
 import { registerGovernanceRoutes } from "../governance/routes.js";
+import { registerOperationsRoutes } from "../operations/routes.js";
 
 export interface Ctx { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: sec.SecurityPolicy }
 export type ScopedFn = <T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: pg.PoolClient, p: Principal, u: SessionUser) => Promise<T>) => Promise<T>;
@@ -255,4 +256,5 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   registerDetectionRoutes(app, c, scoped);
   registerIntelligenceRoutes(app, c, scoped);
   registerGovernanceRoutes(app, c, scoped);
+  registerOperationsRoutes(app, c, scoped, requireUser);
 }
