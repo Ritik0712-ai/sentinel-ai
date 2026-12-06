@@ -17,7 +17,7 @@ export default function Dashboard() {
     if (r.ok) location.href = `/app/${r.data.id}`; else setErr(errMsg(r));
   }
   async function signOut() { await api("POST", "/api/auth/sign-out", {}); location.href = "/signin"; }
-  return (<>
+  return (<main>
     <h1>Workspaces</h1>
     <p><Link href="/account/security">Account security</Link> · <button className="sec" onClick={signOut}>Sign out</button></p>
     {orgs === null ? <p>Loading…</p> : orgs.length === 0 ? <p>No workspace yet. Create one below.</p> :
@@ -30,5 +30,5 @@ export default function Dashboard() {
       <label htmlFor="slug">Slug (lowercase letters, digits, hyphens)</label><input id="slug" name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" />
       <button>Create</button><p role="alert" className="err">{err}</p>
     </form>
-  </>);
+  </main>);
 }

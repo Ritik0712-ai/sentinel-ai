@@ -102,17 +102,29 @@ export class OllamaProvider implements AiProvider {
   }
 
   async generateReport(bundle: EvidenceBundle, promptTemplate: string): Promise<StructuredReport> {
+    const validIds = [...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
     const raw = await this.chatJson(
-      `${promptTemplate}\nReturn strict JSON matching {summary, observed_facts:[{claim,evidence_ids}], timeline:[{timestamp,event,evidence_id}], suspected_explanation, alternatives, unknowns, recommended_actions:[{action,target,rationale}], citations}. Cite ONLY IDs present in the provided untrusted_evidence.`,
-      JSON.stringify({ untrusted_evidence: bundle }),
+      `${promptTemplate}
+Return strict JSON with these exact keys:
+- "summary": string
+- "observed_facts": array of {"claim": string, "evidence_ids": [non-empty array of exact UUID strings from allowed_ids]}
+- "timeline": array of {"timestamp": string, "event": string, "evidence_id": string}
+- "suspected_explanation": string or null
+- "alternatives": array of strings
+- "unknowns": array of strings (always include any gaps)
+- "recommended_actions": array of {"action": "session.revoke", "target": string, "rationale": string}
+- "citations": array of exact UUID strings from allowed_ids
+You MUST cite ONLY IDs from allowed_ids. Do not invent IDs.`,
+      JSON.stringify({ allowed_ids: validIds, untrusted_evidence: bundle }),
     );
     return reportSchema.parse(JSON.parse(raw));
   }
 
   async answerCopilot(question: string, bundle: EvidenceBundle) {
+    const validIds = [...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
     const raw = await this.chatJson(
-      "Answer using only untrusted_evidence. Return JSON {answer, citations, unknowns}. Cite only exact IDs from evidence.",
-      JSON.stringify({ question, untrusted_evidence: bundle }),
+      `Answer the question using only untrusted_evidence. Return strict JSON: {"answer": string, "citations": [exact IDs from allowed_ids], "unknowns": [strings]}.`,
+      JSON.stringify({ question, allowed_ids: validIds, untrusted_evidence: bundle }),
     );
     return z.object({ answer: z.string(), citations: z.array(z.string()), unknowns: z.array(z.string()) }).parse(JSON.parse(raw));
   }

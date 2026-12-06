@@ -10,7 +10,7 @@ export default function Invite({ params }: { params: Promise<{ token: string }> 
     if (r.status === 401) { location.href = "/signin"; return; }
     setMsg(r.status === 410 ? "This invitation has expired or is no longer valid." : "This invitation is not available for your account.");
   }
-  return (<><h1>Workspace invitation</h1>
+  return (<main><h1>Workspace invitation</h1>
     <div className="card"><p>Sign in with the invited email address, then accept.</p><button onClick={accept}>Accept invitation</button>
-    <p role="alert" className="err">{msg}</p><p><Link href="/signin">Sign in</Link></p></div></>);
+    <p role="alert" className="err">{msg}</p><p><Link href="/signin">Sign in</Link></p></div></main>);
 }

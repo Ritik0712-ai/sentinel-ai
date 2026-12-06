@@ -2,6 +2,7 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../lib/api";
+import { AppShell } from "../../../components/AppShell";
 const ROLES = ["admin", "security_manager", "analyst", "developer", "auditor", "viewer"];
 export default function Org({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params); const base = `/api/v1/organisations/${orgId}`;
@@ -96,8 +97,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   const canApp = ["owner", "admin", "security_manager"].includes(org.role);
   const allEnvOpts = apps.flatMap((a) => (envs[a.id] ?? []).map((en) => ({ val: `${a.id}:${en.id}`, label: `${a.name} / ${en.name} (${en.type})` })));
 
-  return (<>
-    <p><Link href="/app">← Workspaces</Link></p>
+  return (<AppShell orgId={orgId} orgName={org.name} role={org.role}>
     <h1>{org.name}</h1><p>Your role: <b>{org.role}</b></p>
     {mfaNeeded && <p className="card err" role="alert">Your role requires two-factor authentication. <Link href="/account/security">Enrol TOTP</Link> to use management features.</p>}
     <p role="status" className="okm">{note}</p><p role="alert" className="err">{err}</p>
@@ -193,5 +193,5 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     <div className="card">{audit.length === 0 ? <p>No access, or no records.</p> : <table><thead><tr><th>#</th><th>Action</th><th>Result</th><th>Time</th></tr></thead><tbody>
       {audit.map((a) => <tr key={a.seq}><td>{a.seq}</td><td>{a.action}</td><td>{a.result}</td><td>{new Date(a.created_at).toLocaleString()}</td></tr>)}
     </tbody></table>}</div>
-  </>);
+  </AppShell>);
 }

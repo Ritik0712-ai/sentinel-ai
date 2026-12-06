@@ -2,7 +2,7 @@
 | ID | Item | Effect | Resolution / authority |
 |---|---|---|---|
 | B01 | RESOLVED: remote origin set, main pushed (git credential helper works). `gh` keyring token is invalid (gh api/PR ops unavailable) | gh CLI only | Owner may run `gh auth login`; not needed for git push |
-| B02 | Hardware: 8 GB RAM, 690 GB free disk; Ollama v0.40.21 installed at ~/.local/bin/ollama, but `ollama pull` fails inside sandbox proxy (`x509: registry.ollama.ai certificate is not trusted`) | Live Ollama inference/embeddings benchmark blocked in sandbox | Owner runs `ollama serve` & `ollama pull qwen2.5:1.5b && ollama pull all-minilm` outside sandbox proxy, then `node scripts/verify-ollama.mjs` |
+| B02 | RESOLVED: Ollama running locally with `qwen2.5:1.5b` and `all-minilm`; full live-AI workflow verified (`scripts/verify-live-ai-workflow.mjs`) | None for local R1 | Verified on 8 GB RAM host |
 | B03 | Free hosted continuous worker/DB/AI capacity not established | Always-on SaaS availability and original SLO not guaranteed | M8 verify provider terms/caps; otherwise local or bounded demo only |
 | B04 | External email sender/domain not verified | Public signup/reset email delivery unverified | Mailpit local; hosted demo restricted until sender verified at zero cost |
 | B05 | Customer-grade managed KMS, regional compliance, independent security review and staffing not verified at ₹0 | Real sensitive customer launch blocked | Owner obtains suitable no-cost arrangements and legal/security validation; otherwise do not launch |

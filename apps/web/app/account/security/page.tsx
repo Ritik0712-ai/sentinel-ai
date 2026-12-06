@@ -33,7 +33,7 @@ export default function Security() {
     if (r.ok) { setMsg(`Signed out ${r.data.revoked} other session(s).`); loadSessions(); } else setErr(errMsg(r));
   }
   const secret = uri ? new URL(uri).searchParams.get("secret") : "";
-  return (<>
+  return (<main>
     <p><Link href="/app">← Workspaces</Link></p><h1>Account security</h1>
     <h2>Authenticator app (TOTP)</h2>
     {!uri ? <form className="card" onSubmit={start}>
@@ -54,5 +54,5 @@ export default function Security() {
       {sessions.length > 1 && <button className="sec" onClick={revokeOthers}>Sign out all other sessions</button>}
     </div>
     <p role="status" className="okm">{msg}</p><p role="alert" className="err">{err}</p>
-  </>);
+  </main>);
 }

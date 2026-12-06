@@ -11,7 +11,7 @@ export default function SignUp() {
     setBusy(false);
     if (r.ok) setMsg("If this address can be registered, a verification link has been sent. Check your inbox (local dev: Mailpit at http://localhost:8025)."); else setErr(errMsg(r));
   }
-  return (<>
+  return (<main>
     <h1>Create account</h1>
     <form className="card" onSubmit={submit}>
       <label htmlFor="name">Name</label><input id="name" name="name" required autoComplete="name" />
@@ -22,5 +22,5 @@ export default function SignUp() {
       <p role="alert" className="err">{err}</p><p role="status" className="okm">{msg}</p>
     </form>
     <Link href="/signin">Already have an account? Sign in</Link>
-  </>);
+  </main>);
 }

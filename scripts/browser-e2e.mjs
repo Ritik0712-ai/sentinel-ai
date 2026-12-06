@@ -114,11 +114,24 @@ try {
   await page.getByRole("button", { name: "Generate incident report" }).click();
   await page.getByText(/Report ready:/i).waitFor();
 
+  // 7b. Navigate dedicated sidebar pages + check responsive layout (375px mobile)
+  await page.getByRole("link", { name: "Events" }).click();
+  await page.getByRole("heading", { name: "Event Explorer" }).waitFor();
+  await page.getByRole("link", { name: "Rules & Context" }).click();
+  await page.getByRole("heading", { name: /Detection Rules/i }).waitFor();
+  await page.getByRole("link", { name: "Knowledge RAG" }).click();
+  await page.getByRole("heading", { name: /Security Knowledge/i }).waitFor();
+  await page.getByRole("link", { name: "Responses & Policy" }).click();
+  await page.getByRole("heading", { name: /Responses, Policies/i }).waitFor();
+  await page.getByRole("link", { name: "Reports & Retention" }).click();
+  await page.getByRole("heading", { name: /Reports, Usage/i }).waitFor();
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  if (overflow) throw new Error("Horizontal overflow detected at 375px mobile viewport");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   // 8. Sign out
-  await page.getByRole("link", { name: /← Workspace/i }).click();
-  await page.waitForURL("**/app/*");
-  await page.getByRole("link", { name: /Workspaces/i }).click();
-  await page.waitForURL("**/app");
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL("**/signin");
 

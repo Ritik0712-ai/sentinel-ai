@@ -23,7 +23,7 @@ export default function SignIn() {
   async function resend(email: string) {
     await api("POST", "/api/auth/send-verification-email", { email, callbackURL: "/signin" }); setInfo("If the account exists, a new verification email was sent.");
   }
-  return (<>
+  return (<main>
     <h1>Sign in</h1>
     <form className="card" onSubmit={submit}>
       {!mfa ? (<>
@@ -40,5 +40,5 @@ export default function SignIn() {
     </form>
     <Link href="/reset">Forgot password?</Link> · <Link href="/signup">Create account</Link>
     {err.startsWith("Verify") && <p><button className="sec" onClick={() => { const v = (document.getElementById("email") as HTMLInputElement).value; if (v) resend(v); }}>Resend verification email</button></p>}
-  </>);
+  </main>);
 }

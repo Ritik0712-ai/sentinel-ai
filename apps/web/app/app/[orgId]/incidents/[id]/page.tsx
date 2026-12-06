@@ -2,6 +2,7 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../../../lib/api";
+import { AppShell } from "../../../../../components/AppShell";
 
 export default function IncidentDetail({ params }: { params: Promise<{ orgId: string; id: string }> }) {
   const { orgId, id } = use(params);
@@ -95,7 +96,7 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
   const { incident, alerts, history, comments } = data;
   const closed = ["resolved", "false_positive", "benign"].includes(incident.status);
 
-  return (<>
+  return (<AppShell orgId={orgId}>
     <p><Link href={`/app/${orgId}`}>← Workspace</Link></p>
     <h1>{incident.title}</h1>
     <p>Severity: <b>{incident.severity}</b> · Status: <b>{incident.status}</b> · Version: {incident.version}</p>
@@ -163,5 +164,5 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     <div className="card"><table><thead><tr><th>From</th><th>To</th><th>Note</th><th>Time</th></tr></thead><tbody>
       {history.map((h: any, idx: number) => <tr key={idx}><td>{h.from_status ?? "—"}</td><td>{h.to_status}</td><td>{h.note ?? "—"}</td><td>{new Date(h.created_at).toLocaleString()}</td></tr>)}
     </tbody></table></div>
-  </>);
+  </AppShell>);
 }

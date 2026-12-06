@@ -14,12 +14,12 @@ export default function Reset() {
       setMsg("If an account exists, a reset link has been sent.");
     }
   }
-  return (<>
+  return (<main>
     <h1>{token ? "Choose a new password" : "Reset password"}</h1>
     <form className="card" onSubmit={submit}>
       {token ? (<><label htmlFor="password">New password (15+ characters)</label><input id="password" name="password" type="password" minLength={15} required autoComplete="new-password" /></>)
              : (<><label htmlFor="email">Email</label><input id="email" name="email" type="email" required /></>)}
       <button>Submit</button><p role="alert" className="err">{err}</p><p role="status" className="okm">{msg}</p>
     </form>
-  </>);
+  </main>);
 }
