@@ -3,6 +3,21 @@ on: [push, pull_request]
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: sentinel, POSTGRES_PASSWORD: sentinel_dev_only, POSTGRES_DB: sentinel }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sentinel" --health-interval 3s --health-retries 20
+      mailpit:
+        image: axllent/mailpit:latest
+        ports: ["1025:1025", "8025:8025"]
+    env:
+      DATABASE_URL: postgres://sentinel:sentinel_dev_only@127.0.0.1:5432/sentinel
+      APP_DATABASE_URL: postgres://sentinel_app:sentinel_app_dev_only@127.0.0.1:5432/sentinel
+      AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
+      PUBLIC_BASE_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -12,3 +27,5 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm db:migrate
+      - run: pnpm --filter @sentinel/api test:int

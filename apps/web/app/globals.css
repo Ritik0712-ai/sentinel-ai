@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; --bg:#0b1220; --fg:#e6edf6; --mut:#8fa3bd; --card:#121c30; --line:#22304a; --acc:#4da3ff; --bad:#ff6b6b; --ok:#4cd39b; }
+@media (prefers-color-scheme: light) { :root { --bg:#f6f8fb; --fg:#0e1726; --mut:#53627a; --card:#fff; --line:#d9e0ea; --acc:#0b63d1; } }
+* { box-sizing: border-box } body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif }
+main { max-width: 880px; margin: 0 auto; padding: 32px 20px } h1 { margin:0 0 4px } h2 { margin-top: 28px }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:12px 0 }
+label { display:block; margin:10px 0 4px; color:var(--mut) } input,select { width:100%; padding:9px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--fg) }
+button { margin-top:12px; padding:9px 14px; border-radius:8px; border:0; background:var(--acc); color:#fff; cursor:pointer } button.sec { background:transparent; color:var(--fg); border:1px solid var(--line) }
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--acc); outline-offset:2px }
+a { color: var(--acc) } .err { color:var(--bad) } .okm { color:var(--ok) } table { width:100%; border-collapse:collapse } td,th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line) } .row { display:flex; gap:8px; align-items:end } .row>* { flex:1 } code { word-break: break-all }

@@ -5,7 +5,7 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 |---|---|---|
 | M0-01 | Inspect workspace and free tool availability | VERIFIED |
 | M0-02 | Scaffold monorepo, local services, CI baseline | VERIFIED (local; CI workflow unrun) |
-| M1 | Identity, tenant onboarding, RBAC and audit foundation | TODO (next) |
+| M1 | Identity, tenant onboarding, RBAC and audit foundation | IN_PROGRESS: core IMPLEMENTED + locally verified (API/DB); see CHECKPOINT for remaining M1 items |
 | M2 | Application registration, scoped credential, SDK and durable event acceptance | TODO |
 | M3 | Telemetry, context, deterministic detection and incidents | TODO |
 | M4 | Local AI provider, RAG, investigator and copilot | TODO |
