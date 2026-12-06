@@ -8,14 +8,14 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 const client = new pg.Client({ connectionString: loadEnv().DATABASE_URL });
 await client.connect();
 try {
-  await client.query("create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())");
+  await client.query("create table if not exists public._migrations (name text primary key, applied_at timestamptz not null default now())");
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
-    const done = await client.query("select 1 from _migrations where name=$1", [f]);
+    const done = await client.query("select 1 from public._migrations where name=$1", [f]);
     if (done.rowCount) continue;
     await client.query("begin");
     try {
       await client.query(readFileSync(join(dir, f), "utf8"));
-      await client.query("insert into _migrations(name) values ($1)", [f]);
+      await client.query("insert into public._migrations(name) values ($1)", [f]);
       await client.query("commit");
       console.log("applied", f);
     } catch (e) { await client.query("rollback"); throw e; }
