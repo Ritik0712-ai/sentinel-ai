@@ -1,3 +1,4 @@
+import tls from "node:tls";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import type pg from "pg";
@@ -186,6 +187,7 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
         rejectUnauthorized: true,
         minVersion: "TLSv1.2",
         servername: env.SMTP_HOST,
+        ca: [...tls.rootCertificates],
       },
     });
     return cachedTransport;
