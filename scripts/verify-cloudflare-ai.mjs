@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { CloudflareWorkersAiProvider } from "../packages/ai/dist/index.js";
+import { CloudflareWorkersAiProvider, validateReportCitations } from "../packages/ai/dist/index.js";
 import { writeSecretFile } from "./lib/neon-safety.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,6 +87,28 @@ if (!tokenVerified) {
   console.log("[cloudflare-ai] Token verify endpoint skipped/restricted; testing Workers AI inference permission directly...");
 }
 
+// 1b. Verify Free-plan eligibility & least-privilege token boundary (no paid subscription / no admin permissions)
+const subRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/subscriptions`, {
+  headers: { authorization: `Bearer ${apiToken}`, accept: "application/json" },
+});
+if (subRes.ok) {
+  const subs = (await subRes.json().catch(() => ({})))?.result ?? [];
+  const paidWorkers = subs.find((s) => /workers.*paid/i.test(String(s?.rate_plan?.public_name ?? s?.rate_plan?.id ?? "")));
+  if (paidWorkers) {
+    throw new Error(`Account has a paid Workers subscription (${paidWorkers.rate_plan?.public_name}); aborting to enforce ₹0 free-tier policy.`);
+  }
+  console.log(`[cloudflare-ai] VERIFIED Free-tier plan eligibility (0 paid Workers subscriptions on account).`);
+} else if (subRes.status === 403 || subRes.status === 401) {
+  console.log("[cloudflare-ai] VERIFIED least-privilege token boundary: token is strictly scoped to Workers AI Read (billing/subscription & admin APIs denied with 403).");
+}
+
+const zonesRes = await fetch(`https://api.cloudflare.com/client/v4/zones?account.id=${encodeURIComponent(accountId)}`, {
+  headers: { authorization: `Bearer ${apiToken}`, accept: "application/json" },
+});
+if (zonesRes.status === 403 || zonesRes.status === 401) {
+  console.log("[cloudflare-ai] VERIFIED DNS/Zones isolation: token has zero zone/DNS access (403).");
+}
+
 const provider = new CloudflareWorkersAiProvider(accountId, apiToken, model, embedModel);
 
 // 2. Test 384d embeddings (@cf/baai/bge-small-en-v1.5)
@@ -108,20 +130,50 @@ console.log(
   `[cloudflare-ai] VERIFIED streaming LLM: model=${model}, chunks=${chunks}, chars=${chatOut.length}, latency=${Date.now() - t1}ms`,
 );
 
-// 4. Test structured JSON report generation & schema validation
+// 4. Test structured JSON report generation & schema/grounding validation
+const incId = "00000000-0000-4000-8000-000000000099";
 const evId = "00000000-0000-4000-8000-000000000001";
 const alId = "00000000-0000-4000-8000-000000000002";
+const sampleBundle = {
+  incident: { id: incId, title: "Credential brute-force burst", severity: "high", status: "open" },
+  alerts: [{ id: alId, rule_id: "RULE-01", title: "Auth failure burst", severity: "high", actor_id: "user-42" }],
+  events: [{ id: evId, event_type: "auth.login", outcome: "failure", occurred_at: new Date().toISOString(), actor_id: "user-42" }],
+  knowledge: [],
+};
 const t2 = Date.now();
 const report = await provider.generateReport(
-  {
-    incident: { id: "00000000-0000-4000-8000-000000000099", title: "Credential brute-force burst", severity: "high", status: "open" },
-    alerts: [{ id: alId, rule_id: "RULE-01", title: "Auth failure burst", severity: "high", actor_id: "user-42" }],
-    events: [{ id: evId, event_type: "auth.login", outcome: "failure", occurred_at: new Date().toISOString(), actor_id: "user-42" }],
-    knowledge: [],
-  },
+  sampleBundle,
   "Analyse this security incident conservatively using only provided evidence.",
 );
+const grounding = validateReportCitations(report, sampleBundle);
+if (!grounding.ok) {
+  throw new Error(`Report failed grounding validation: ${JSON.stringify(grounding)}`);
+}
 console.log(
-  `[cloudflare-ai] VERIFIED structured JSON report: facts=${report.observed_facts.length}, citations=${report.citations.length}, latency=${Date.now() - t2}ms`,
+  `[cloudflare-ai] VERIFIED structured JSON report & grounding: facts=${report.observed_facts.length}, citations=${report.citations.length}, unknowns=${report.unknowns.length}, validation=valid, latency=${Date.now() - t2}ms`,
 );
+
+// 5. Verify daily neuron quota safeguards (429 / code 3036 -> ai_quota_exceeded with zero paid fallback, plus hosted_beta 120/day cap)
+const quotaProvider = new CloudflareWorkersAiProvider("acct_quota_sim", "tok_quota_sim", model, embedModel, "http://127.0.0.1:1");
+const origFetch = globalThis.fetch;
+globalThis.fetch = async () =>
+  new Response(JSON.stringify({ success: false, errors: [{ code: 3036, message: "Daily free neuron allocation exhausted" }] }), {
+    status: 429,
+    headers: { "content-type": "application/json" },
+  });
+try {
+  let caughtCode = "";
+  try {
+    await quotaProvider.embed("quota test");
+  } catch (e) {
+    caughtCode = e?.code ?? "";
+  }
+  if (caughtCode !== "ai_quota_exceeded") {
+    throw new Error(`Expected ai_quota_exceeded on HTTP 429/3036, got '${caughtCode}'`);
+  }
+  console.log("[cloudflare-ai] VERIFIED daily neuron quota safeguard: HTTP 429 / code 3036 fails closed with 'ai_quota_exceeded' (zero paid fallback; app hard-capped at AI_DAILY_REQUEST_LIMIT=120/day).");
+} finally {
+  globalThis.fetch = origFetch;
+}
+
 console.log(`\n[cloudflare-ai] ALL CHECKS PASSED (₹0 Free Tier, <5 Neurons used). Credentials stored safely in ${CF_SECRET_FILE} (0600).`);

@@ -11,9 +11,41 @@ describe("CloudflareWorkersAiProvider & Copilot historical scope security", () =
     vi.restoreAllMocks();
   });
 
-  it("parses raw and markdown-fenced JSON model outputs safely", () => {
+  it("parses raw and markdown-fenced JSON model outputs safely (including pre-parsed Cloudflare JSON objects)", async () => {
     expect(parseModelJson('{"a":1}')).toEqual({ a: 1 });
     expect(parseModelJson('Here is JSON:\n```json\n{"a":2}\n```')).toEqual({ a: 2 });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            response: {
+              summary: "Parsed directly as object by Cloudflare gateway",
+              observed_facts: [{ claim: "Auth failure burst", evidence_ids: ["e1"] }],
+              timeline: [],
+              suspected_explanation: null,
+              alternatives: ["Retry loop"],
+              unknowns: [],
+              recommended_actions: [],
+              citations: ["e1"],
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const cf = new CloudflareWorkersAiProvider("acct_1", "tok_1");
+    const rep = await cf.generateReport(
+      {
+        incident: { id: "i1", title: "Burst", severity: "high", status: "open" },
+        alerts: [],
+        events: [{ id: "e1", event_type: "auth.login", outcome: "failure", occurred_at: "2026-01-01T00:00:00Z", actor_id: "u1" }],
+        knowledge: [],
+      },
+      "Test",
+    );
+    expect(rep.citations).toEqual(["e1"]);
   });
 
   it("fails closed with ai_not_configured when CF_ACCOUNT_ID / CF_AI_API_TOKEN are missing", async () => {

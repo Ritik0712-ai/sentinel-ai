@@ -8,7 +8,7 @@
  */
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { existsSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -18,9 +18,20 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GMAIL_SECRET_FILE = join(ROOT, ".secrets", "gmail-oauth.env");
 const isGitIgnored = (p) => spawnSync("git", ["check-ignore", "-q", p], { cwd: ROOT }).status === 0;
 
-const CLIENT_ID = process.env.GMAIL_OAUTH_CLIENT_ID?.trim();
-const CLIENT_SECRET = process.env.GMAIL_OAUTH_CLIENT_SECRET?.trim();
-const SENDER_EMAIL = (process.env.GMAIL_SENDER_EMAIL ?? "sentinelai.notification@gmail.com").trim();
+function readEnvFile(path) {
+  const out = {};
+  if (!existsSync(path)) return out;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+const saved = readEnvFile(GMAIL_SECRET_FILE);
+const CLIENT_ID = (process.env.GMAIL_OAUTH_CLIENT_ID ?? saved.GMAIL_OAUTH_CLIENT_ID ?? "").trim();
+const CLIENT_SECRET = (process.env.GMAIL_OAUTH_CLIENT_SECRET ?? saved.GMAIL_OAUTH_CLIENT_SECRET ?? "").trim();
+const SENDER_EMAIL = (process.env.GMAIL_SENDER_EMAIL ?? saved.GMAIL_SENDER_EMAIL ?? "sentinelai.notification@gmail.com").trim();
 const PORT = Number(process.env.OAUTH_LOOPBACK_PORT ?? 53682);
 const REDIRECT_URI = `http://127.0.0.1:${PORT}/oauth2callback`;
 const REQUIRED_SCOPE = "https://www.googleapis.com/auth/gmail.send";

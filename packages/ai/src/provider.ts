@@ -182,7 +182,9 @@ Return strict JSON with these exact keys:
 You MUST cite ONLY IDs from allowed_ids. Do not invent IDs.`,
       JSON.stringify({ allowed_ids: validIds, untrusted_evidence: bundle }),
     );
-    return reportSchema.parse(parseModelJson(raw));
+    const parsed = reportSchema.parse(parseModelJson(raw));
+    const mergedCitations = [...new Set([...parsed.citations, ...parsed.observed_facts.flatMap((f) => f.evidence_ids)])].slice(0, 50);
+    return { ...parsed, citations: mergedCitations };
   }
 
   async answerCopilot(question: string, bundle: EvidenceBundle) {
@@ -325,8 +327,10 @@ export class CloudflareWorkersAiProvider implements AiProvider {
             { role: "system", content: system },
             { role: "user", content: user },
           ],
-          max_tokens: 1000,
-          temperature: 0.15,
+          response_format: { type: "json_object" },
+          max_tokens: 1200,
+          temperature: 0.2,
+          repetition_penalty: 1.15,
         }),
         signal: AbortSignal.timeout(45_000),
       });
@@ -339,37 +343,40 @@ export class CloudflareWorkersAiProvider implements AiProvider {
     }
     const j = (await res.json()) as {
       success?: boolean;
-      result?: { response?: string; choices?: Array<{ message?: { content?: string } }> };
+      result?: { response?: unknown; choices?: Array<{ message?: { content?: unknown } }> };
     };
-    const text =
+    const rawResp =
       j.result?.response ??
       j.result?.choices?.[0]?.message?.content ??
       "";
-    if (!text.trim()) throw new AiUnavailableError("Empty Cloudflare Workers AI response", "ai_unavailable");
+    const text = typeof rawResp === "string" ? rawResp : JSON.stringify(rawResp);
+    if (!text.trim() || text === "null") throw new AiUnavailableError("Empty Cloudflare Workers AI response", "ai_unavailable");
     return text;
   }
 
   async generateReport(bundle: EvidenceBundle, promptTemplate: string): Promise<StructuredReport> {
-    const validIds = [...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
+    const validIds = [bundle.incident.id, ...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
     const raw = await this.chatJson(
       `${promptTemplate}
-Output ONLY a raw JSON object (no markdown fences, no commentary) with these exact keys:
-- "summary": string
-- "observed_facts": array of {"claim": string, "evidence_ids": [non-empty array of exact UUID strings from allowed_ids]}
-- "timeline": array of {"timestamp": string, "event": string, "evidence_id": string}
+Output ONLY a concise raw JSON object (no markdown fences, no commentary, no duplicate facts) with these exact keys:
+- "summary": concise string (1-3 sentences)
+- "observed_facts": array of 1 to 4 DISTINCT objects {"claim": string, "evidence_ids": [non-empty array of exact UUID strings from allowed_ids]}
+- "timeline": array of up to 5 objects {"timestamp": string, "event": string, "evidence_id": string}
 - "suspected_explanation": string or null
-- "alternatives": array of strings
-- "unknowns": array of strings (always include any gaps)
-- "recommended_actions": array of {"action": "session.revoke", "target": string, "rationale": string}
+- "alternatives": array of 1 to 3 distinct strings
+- "unknowns": array of 1 to 3 distinct strings (always include evidence gaps)
+- "recommended_actions": array of 0 to 2 objects {"action": "session.revoke", "target": string, "rationale": string}
 - "citations": array of exact UUID strings from allowed_ids
-You MUST cite ONLY IDs from allowed_ids. Never invent IDs.`,
+You MUST cite ONLY IDs from allowed_ids. Never invent IDs and never repeat the same claim.`,
       JSON.stringify({ allowed_ids: validIds, untrusted_evidence: bundle }),
     );
-    return reportSchema.parse(parseModelJson(raw));
+    const parsed = reportSchema.parse(parseModelJson(raw));
+    const mergedCitations = [...new Set([...parsed.citations, ...parsed.observed_facts.flatMap((f) => f.evidence_ids)])].slice(0, 50);
+    return { ...parsed, citations: mergedCitations };
   }
 
   async answerCopilot(question: string, bundle: EvidenceBundle) {
-    const validIds = [...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
+    const validIds = [bundle.incident.id, ...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
     const raw = await this.chatJson(
       `Answer the question using only untrusted_evidence. Output ONLY raw JSON: {"answer": string, "citations": [exact IDs from allowed_ids], "unknowns": [strings]}.`,
       JSON.stringify({ question, allowed_ids: validIds, untrusted_evidence: bundle }),
@@ -410,9 +417,10 @@ You MUST cite ONLY IDs from allowed_ids. Never invent IDs.`,
 
     const contentType = res.headers.get("content-type") ?? "";
     if (contentType.includes("application/json")) {
-      const j = (await res.json()) as { result?: { response?: string } };
-      const fullJson = j.result?.response ?? "";
-      if (!fullJson.trim()) throw new AiUnavailableError("Empty Cloudflare Workers AI response");
+      const j = (await res.json()) as { result?: { response?: unknown } };
+      const rawJson = j.result?.response ?? "";
+      const fullJson = typeof rawJson === "string" ? rawJson : JSON.stringify(rawJson);
+      if (!fullJson.trim() || fullJson === "null") throw new AiUnavailableError("Empty Cloudflare Workers AI response");
       opts?.onDelta?.(fullJson);
       return fullJson;
     }
@@ -429,10 +437,11 @@ You MUST cite ONLY IDs from allowed_ids. Never invent IDs.`,
       if (!payload || payload === "[DONE]") return;
       try {
         const parsed = JSON.parse(payload) as {
-          response?: string;
-          choices?: Array<{ delta?: { content?: string } }>;
+          response?: unknown;
+          choices?: Array<{ delta?: { content?: unknown } }>;
         };
-        const piece = parsed.response ?? parsed.choices?.[0]?.delta?.content ?? "";
+        const rawPiece = parsed.response ?? parsed.choices?.[0]?.delta?.content ?? "";
+        const piece = typeof rawPiece === "string" ? rawPiece : rawPiece != null ? JSON.stringify(rawPiece) : "";
         if (piece) {
           full += piece;
           opts?.onDelta?.(piece);
