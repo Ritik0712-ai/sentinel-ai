@@ -21,7 +21,7 @@ export async function enforcePrivilegedSession(c: pg.PoolClient, a: { userId: st
   return "ok";
 }
 
-export async function recordStepUp(c: pg.PoolClient, userId: string, sessionId: string, method: "totp" | "password", pol: SecurityPolicy) {
+export async function recordStepUp(c: pg.PoolClient, userId: string, sessionId: string, method: "totp" | "backup_code" | "password", pol: SecurityPolicy) {
   await c.query("insert into core.step_ups (user_id,session_id,method,expires_at) values ($1,$2,$3, now() + ($4 || ' milliseconds')::interval)", [userId, sessionId, method, String(pol.stepUpMs)]);
 }
 

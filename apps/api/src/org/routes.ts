@@ -202,22 +202,87 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
     const u = await requireUser(c, req);
     const pol = c.policy ?? sec.DEFAULT_POLICY;
     const b = z.discriminatedUnion("method", [
-      z.object({ method: z.literal("totp"), code: z.string().regex(/^\d{6}$/) }).strict(),
+      z.object({ method: z.literal("totp"), code: z.string().trim().regex(/^\d{6}$/) }).strict(),
+      z.object({ method: z.literal("backup_code"), code: z.string().trim().min(5).max(32) }).strict(),
       z.object({ method: z.literal("password"), password: z.string().min(1).max(128) }).strict(),
     ]).safeParse(req.body);
-    if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
-    if (u.twoFactorEnabled && b.data.method !== "totp") throw new AppError(403, "totp_required", "TOTP verification required for step-up");
+    if (!b.success) throw new AppError(400, "invalid_body", "Invalid verification code format");
+    if (u.twoFactorEnabled && b.data.method === "password") {
+      throw new AppError(403, "totp_required", "Second-factor verification (authenticator code or recovery code) is required");
+    }
+    if (!u.twoFactorEnabled && (b.data.method === "totp" || b.data.method === "backup_code")) {
+      throw new AppError(400, "two_factor_not_enabled", "Two-factor authentication is not enabled on this account");
+    }
     try {
       if (b.data.method === "totp") {
         await c.auth.api.verifyTOTP({ body: { code: b.data.code }, headers: toHeaders(req) });
+      } else if (b.data.method === "backup_code") {
+        await c.auth.api.verifyBackupCode({ body: { code: b.data.code }, headers: toHeaders(req) });
       } else {
         await c.auth.api.verifyPassword({ body: { password: b.data.password }, headers: toHeaders(req) });
       }
     } catch {
-      throw new AppError(403, "step_up_failed", "Re-authentication failed");
+      throw new AppError(
+        403,
+        "step_up_failed",
+        b.data.method === "backup_code"
+          ? "Invalid or already-used recovery code."
+          : b.data.method === "totp"
+            ? "Invalid 6-digit authenticator code."
+            : "Password verification failed.",
+      );
     }
     await withTenant(c.pool, { userId: u.id }, (cl) => sec.recordStepUp(cl, u.id, u.sessionId, b.data.method, pol));
-    return { ok: true, expires_in_seconds: Math.floor(pol.stepUpMs / 1000) };
+    return { ok: true, method: b.data.method, expires_in_seconds: Math.floor(pol.stepUpMs / 1000) };
+  } });
+
+  app.route({ method: "GET", url: "/api/v1/account/mfa/status", config: { access: "session" }, handler: async (req, reply) => {
+    const u = await requireUser(c, req);
+    reply.header("cache-control", "no-store");
+    const tf = await withTenant(c.pool, { userId: u.id }, async (cl) => {
+      const r = await cl.query<{
+        verified: boolean | null;
+        failed_count: number | null;
+        locked_until: string | null;
+      }>(
+        `select verified, "failedVerificationCount" as failed_count, "lockedUntil"::text as locked_until
+         from identity."twoFactor" where "userId" = $1 limit 1`,
+        [u.id],
+      );
+      return r.rows[0] ?? null;
+    });
+
+    let remainingRecoveryCodes: number | null = null;
+    if (u.twoFactorEnabled && tf) {
+      try {
+        const viewed = (await (c.auth.api as unknown as {
+          viewBackupCodes: (a: { body: { userId: string } }) => Promise<{ backupCodes?: string[] }>;
+        }).viewBackupCodes({ body: { userId: u.id } })) as { backupCodes?: string[] };
+        if (Array.isArray(viewed?.backupCodes)) {
+          remainingRecoveryCodes = viewed.backupCodes.length;
+        }
+      } catch {
+        remainingRecoveryCodes = null;
+      }
+    }
+
+    return {
+      email: u.email,
+      enabled: u.twoFactorEnabled,
+      pending_enrolment: Boolean(!u.twoFactorEnabled && tf && tf.verified === false),
+      remaining_recovery_codes: remainingRecoveryCodes,
+      locked_until: tf?.locked_until ?? null,
+      server_unix_ms: Date.now(),
+    };
+  } });
+
+  app.route({ method: "DELETE", url: "/api/v1/account/mfa/pending", config: { access: "session" }, handler: async (req) => {
+    const u = await requireUser(c, req);
+    if (u.twoFactorEnabled) throw new AppError(409, "mfa_already_enabled", "Two-factor authentication is already active");
+    await withTenant(c.pool, { userId: u.id }, (cl) =>
+      cl.query('delete from identity."twoFactor" where "userId"=$1 and coalesce(verified,false)=false', [u.id]),
+    );
+    return { ok: true };
   } });
 
   app.route({ method: "GET", url: "/api/v1/account/sessions", config: { access: "session" }, handler: async (req) => {

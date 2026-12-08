@@ -39,7 +39,10 @@ export function buildApp(deps: Deps) {
   } });
 
   if (deps.identity) {
-    mountAuth(app, deps.identity.auth, deps.identity.baseUrl);
+    mountAuth(app, deps.identity.auth, deps.identity.baseUrl, {
+      pool: deps.identity.pool,
+      mailer: deps.identity.mailer,
+    });
     registerOrgRoutes(app, deps.identity);
   }
   return app;

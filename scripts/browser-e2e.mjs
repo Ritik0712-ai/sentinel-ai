@@ -38,7 +38,7 @@ page.on("pageerror", (e) => pageErrors.push(e.message));
 try {
   // 1. Home
   await page.goto(BASE);
-  await page.getByRole("heading", { name: "Sentinel AI" }).waitFor();
+  await page.getByRole("heading", { name: "Detect. Understand. Respond." }).waitFor();
 
   // 2. Signup
   const email = `e2e-${randomBytes(4).toString("hex")}@example.test`;
@@ -73,12 +73,13 @@ try {
   await page.getByRole("link", { name: "Enrol TOTP" }).click();
   await page.waitForURL("**/account/security");
   await page.fill("#password", PW);
-  await page.getByRole("button", { name: "Start enrolment" }).click();
-  const secret = (await page.locator("code").first().textContent()).trim();
-  await page.fill("#code", totp(secret));
-  await page.getByRole("button", { name: "Verify and enable" }).click();
-  await page.getByText(/Two-factor authentication is enabled/i).waitFor();
-  await page.getByText("(current)").waitFor();
+  await page.getByRole("button", { name: /Start 2FA setup|Generate fresh QR code/i }).click();
+  await page.locator('[aria-label="Authenticator setup QR code"] svg').waitFor();
+  const secret = (await page.getByTestId("totp-manual-secret").textContent()).replace(/\s+/g, "").trim();
+  await page.fill("#enrol-otp-0", totp(secret));
+  await page.getByRole("button", { name: "Verify and enable 2FA" }).click();
+  await page.getByText(/Two-factor authentication is now enabled/i).waitFor();
+  await page.getByText("Current").waitFor();
 
   // 7. Return to workspace -> create app, env, policy, incident -> inspect incident, AI, response, report
   await page.getByRole("link", { name: /Workspaces/i }).click();
