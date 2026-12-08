@@ -1,25 +1,27 @@
 import { betterAuth } from "better-auth";
 import { twoFactor } from "better-auth/plugins";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import pg from "pg";
+import type pg from "pg";
 import type { Env } from "@sentinel/config";
+import { createPool } from "@sentinel/database";
 import { MailDeliveryError, type Mailer } from "./mailer.js";
 import { isBlockedPassword } from "./passwords.js";
 
-/** Pool whose search_path puts Better Auth tables in the `identity` schema. */
+/**
+ * Pool for Better Auth (`identity` schema).
+ * Note: `sentinel_app` already has `ALTER ROLE sentinel_app SET search_path = core, identity, public` from migration 0002,
+ * and Neon's PgBouncer (`-pooler`) rejects startup `-c search_path` packets (08P01). We only send `-c search_path` when
+ * connecting directly as a non-`sentinel_app` role (such as local test fallback using `DATABASE_URL`).
+ */
 export function authPool(url: string, max = 5): pg.Pool {
-  const pool = new pg.Pool({
-    connectionString: url,
+  const parsed = new URL(url);
+  const role = decodeURIComponent(parsed.username);
+  const isPooler = parsed.hostname.includes("-pooler.");
+  const needsStartupSearchPath = role !== "sentinel_app" && !isPooler;
+  return createPool(url, {
     max,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 15_000,
-    keepAlive: true,
-    options: "-c search_path=identity,public",
+    ...(needsStartupSearchPath ? { options: "-c search_path=identity,public" } : {}),
   });
-  pool.on("error", () => {
-    // Recover silently across Neon serverless scale-to-zero idle disconnects.
-  });
-  return pool;
 }
 
 function toAuthMailError(err: unknown): never {

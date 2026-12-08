@@ -25,6 +25,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { rootCertificates } from "node:tls";
 import pg from "../apps/api/node_modules/pg/lib/index.js";
 import {
   PROJECT_NAME,
@@ -106,6 +107,16 @@ async function createProject(apiKey, org) {
   return ownerUrl;
 }
 
+/**
+ * Strict TLS (never relaxed): verify-full against Mozilla's public roots. An explicit CA list is required because the
+ * host's SSL_CERT_FILE may replace the system store. sslmode is stripped from the URL because pg lets a URL override `ssl`.
+ */
+function pgConfig(url, extra = {}) {
+  const u = new URL(url);
+  u.searchParams.delete("sslmode");
+  return { connectionString: u.toString(), ssl: { ca: rootCertificates, rejectUnauthorized: true }, connectionTimeoutMillis: 20000, ...extra };
+}
+
 function poolerUrl(ownerUrl, role, password) {
   const u = new URL(ownerUrl);
   u.username = role;
@@ -152,8 +163,16 @@ function loadOrCreateRuntimeSecrets(ownerUrl) {
 }
 
 async function migrateAndHarden(ownerUrl, passwords) {
-  const client = new pg.Client({ connectionString: ownerUrl });
-  await withRetry("Owner connection", () => client.connect(), 6);
+  let client;
+  await withRetry(
+    "Owner connection",
+    async () => {
+      const c = new pg.Client(pgConfig(ownerUrl));
+      await c.connect();
+      client = c;
+    },
+    6,
+  );
   try {
     const tables = (
       await client.query(
@@ -174,7 +193,13 @@ async function migrateAndHarden(ownerUrl, passwords) {
       if (!/^[A-Za-z0-9_-]{20,}$/.test(pw)) throw new Error("Unexpected password format");
       const exists = await client.query("SELECT 1 FROM pg_roles WHERE rolname=$1", [role]);
       const attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT";
-      await client.query(`${exists.rowCount ? "ALTER" : "CREATE"} ROLE ${role} WITH ${attrs} PASSWORD '${pw}'`);
+      // Existing roles only get a password rotation: Neon's owner cannot alter privileged attributes, and the
+      // catalog assertion below proves the attributes regardless of how the role came to exist.
+      await client.query(
+        exists.rowCount
+          ? `ALTER ROLE ${role} WITH PASSWORD '${pw}'`
+          : `CREATE ROLE ${role} WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT PASSWORD '${pw}'`,
+      );
     }
 
     await client.query("CREATE TABLE IF NOT EXISTS public._migrations (name text primary key, applied_at timestamptz not null default now())");
@@ -192,10 +217,7 @@ async function migrateAndHarden(ownerUrl, passwords) {
       }
     }
 
-    // Re-assert restrictions post-migration, then prove them from the catalog.
-    for (const role of RUNTIME_ROLES) {
-      await client.query(`ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT`);
-    }
+    // Prove the restrictions from the catalog (fail closed). No attribute re-assertion needed: roles were created restricted.
     const attrRows = (
       await client.query(
         "SELECT rolname, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication, rolcanlogin FROM pg_roles WHERE rolname = ANY($1)",
@@ -224,19 +246,19 @@ async function migrateAndHarden(ownerUrl, passwords) {
   }
 }
 
-async function expectDenied(pool, stmt, role) {
+async function expectDenied(pool, stmt, role, { transactional = true } = {}) {
   const c = await pool.connect();
   try {
-    await c.query("BEGIN");
+    if (transactional) await c.query("BEGIN");
     try {
       await c.query(stmt);
     } catch (e) {
-      if (e.code === "42501") return;
+      if (e.code === "42501" || /permission denied|not allowed|must be superuser/i.test(String(e.message ?? ""))) return;
       throw e;
     }
     throw new Error(`${role} unexpectedly executed: ${stmt}`);
   } finally {
-    await c.query("ROLLBACK").catch(() => {});
+    if (transactional) await c.query("ROLLBACK").catch(() => {});
     c.release();
   }
 }
@@ -248,17 +270,22 @@ async function verifyRuntime(ownerUrl, passwords) {
   ]) {
     const url = poolerUrl(ownerUrl, role, pw);
     await withRetry(`Pooled login as ${role}`, async () => {
-      const pool = new pg.Pool({ connectionString: url, max: 2 });
+      const pool = new pg.Pool(pgConfig(url, { max: 2 }));
       try {
         const me = (
           await pool.query(
             `SELECT current_user AS u, pg_has_role(current_user,'neon_superuser','member') AS ns,
-                    (SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname=current_user) AS bypass`,
+                    (SELECT rolbypassrls OR rolsuper OR rolinherit FROM pg_roles WHERE rolname=current_user) AS bypass`,
           )
         ).rows[0];
         if (me.u !== role || me.ns || me.bypass) throw new Error(`${role} identity/privilege check failed`);
         await expectDenied(pool, "CREATE ROLE sentinel_should_fail", role);
-        await expectDenied(pool, "CREATE DATABASE sentinel_should_fail", role);
+        await expectDenied(pool, "CREATE DATABASE sentinel_should_fail", role, { transactional: false });
+        await expectDenied(pool, "SET ROLE neon_superuser", role);
+        if (role === "sentinel_app") {
+          // In PostgreSQL, SET row_security=off is PGC_USERSET and causes any RLS-subject query to fail with 42501 unless role has BYPASSRLS!
+          await expectDenied(pool, "SET LOCAL row_security = off; SELECT count(*) FROM core.organisations", role);
+        }
 
         if (role === "sentinel_app") {
           const forced = (

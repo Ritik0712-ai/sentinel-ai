@@ -46,7 +46,11 @@ Do **not** reuse Voxora's Neon database. Choose either automated API-key provisi
 2. Go to https://dash.cloudflare.com/profile/api-tokens -> **Create Token** -> **Create Custom Token**:
    - Permission: **Account** -> **Workers AI** -> **Read** (grants inference execution ONLY; zero DNS/R2/Workers edit permissions).
    - Account Resources: **Include** -> your account.
-3. Copy the token into Render's `CF_AI_API_TOKEN` secret.
+3. Save `CF_ACCOUNT_ID=...` and `CF_AI_API_TOKEN=...` in `.secrets/cloudflare-ai.env` (`chmod 600`, git-ignored) and verify live 384d embeddings, SSE streaming, and JSON report generation:
+   ```bash
+   node --env-file=.secrets/cloudflare-ai.env scripts/verify-cloudflare-ai.mjs
+   ```
+4. Copy `CF_ACCOUNT_ID` and `CF_AI_API_TOKEN` from `.secrets/cloudflare-ai.env` into Render's secret environment variables.
 
 ### Step C — Gmail REST API over HTTPS (`gmail.send` Only, ₹0, No Billing)
 Render Free blocks outbound SMTP ports (`25`/`465`/`587`), so hosted Sentinel AI uses the Gmail REST API over HTTPS (`443`).

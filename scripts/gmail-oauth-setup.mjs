@@ -8,9 +8,19 @@
  */
 import http from "node:http";
 import { randomBytes } from "node:crypto";
+import { existsSync, unlinkSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { writeSecretFile } from "./lib/neon-safety.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const GMAIL_SECRET_FILE = join(ROOT, ".secrets", "gmail-oauth.env");
+const isGitIgnored = (p) => spawnSync("git", ["check-ignore", "-q", p], { cwd: ROOT }).status === 0;
 
 const CLIENT_ID = process.env.GMAIL_OAUTH_CLIENT_ID?.trim();
 const CLIENT_SECRET = process.env.GMAIL_OAUTH_CLIENT_SECRET?.trim();
+const SENDER_EMAIL = (process.env.GMAIL_SENDER_EMAIL ?? "sentinelai.notification@gmail.com").trim();
 const PORT = Number(process.env.OAUTH_LOOPBACK_PORT ?? 53682);
 const REDIRECT_URI = `http://127.0.0.1:${PORT}/oauth2callback`;
 const REQUIRED_SCOPE = "https://www.googleapis.com/auth/gmail.send";
@@ -79,12 +89,23 @@ const server = http.createServer(async (req, res) => {
       process.exit(1);
     }
 
+    if (existsSync(GMAIL_SECRET_FILE)) unlinkSync(GMAIL_SECRET_FILE);
+    writeSecretFile(
+      GMAIL_SECRET_FILE,
+      {
+        MAIL_PROVIDER: "gmail_api",
+        GMAIL_OAUTH_CLIENT_ID: CLIENT_ID,
+        GMAIL_OAUTH_CLIENT_SECRET: CLIENT_SECRET,
+        GMAIL_OAUTH_REFRESH_TOKEN: data.refresh_token,
+        GMAIL_SENDER_EMAIL: SENDER_EMAIL,
+        MAIL_FROM: `Sentinel AI <${SENDER_EMAIL}>`,
+      },
+      isGitIgnored,
+    );
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
     res.end("Gmail API OAuth authorisation complete! Return to your terminal; you may close this tab.");
     console.log("SUCCESS! Granted scope:", data.scope);
-    console.log("\nCopy the GMAIL_OAUTH_REFRESH_TOKEN below directly into your Render service secret environment variables");
-    console.log("(NEVER commit it to Git or paste it into public files):\n");
-    console.log(`GMAIL_OAUTH_REFRESH_TOKEN=${data.refresh_token}\n`);
+    console.log(`Saved Gmail OAuth credentials (mode 0600, git-ignored; not printed to terminal logs): ${GMAIL_SECRET_FILE}\n`);
     server.close();
   } catch (e) {
     res.writeHead(500).end("Unexpected error.");

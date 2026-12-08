@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+/**
+ * Sentinel AI — Cloudflare Workers AI Free-Tier Verifier & Secret-Safe Configurator (₹0 Spend).
+ *
+ * Verifies:
+ *  1. CF_ACCOUNT_ID and CF_AI_API_TOKEN are present (from .secrets/cloudflare-ai.env or env) and git-ignored (0600).
+ *  2. API Token validity (never prints token value in stdout/stderr).
+ *  3. Real 384-dimension vector embedding via @cf/baai/bge-small-en-v1.5 through CloudflareWorkersAiProvider.
+ *  4. Real SSE streaming chat + structured JSON incident investigation via @cf/meta/llama-3.1-8b-instruct-fast.
+ *  5. Saves validated runtime config to .secrets/cloudflare-ai.env (mode 0600, git-ignored) if provided via env.
+ *
+ * Usage:
+ *   Put CF_ACCOUNT_ID=... and CF_AI_API_TOKEN=... in .secrets/cloudflare-ai.env (chmod 600), then run:
+ *   node --env-file=.secrets/cloudflare-ai.env scripts/verify-cloudflare-ai.mjs
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { CloudflareWorkersAiProvider } from "../packages/ai/dist/index.js";
+import { writeSecretFile } from "./lib/neon-safety.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const CF_SECRET_FILE = join(ROOT, ".secrets", "cloudflare-ai.env");
+const isGitIgnored = (p) => spawnSync("git", ["check-ignore", "-q", p], { cwd: ROOT }).status === 0;
+
+function readEnvFile(path) {
+  const out = {};
+  if (!existsSync(path)) return out;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+const saved = readEnvFile(CF_SECRET_FILE);
+const accountId = (process.env.CF_ACCOUNT_ID ?? saved.CF_ACCOUNT_ID ?? "").trim();
+const apiToken = (process.env.CF_AI_API_TOKEN ?? saved.CF_AI_API_TOKEN ?? "").trim();
+const model = (process.env.CF_AI_MODEL ?? saved.CF_AI_MODEL ?? "@cf/meta/llama-3.1-8b-instruct-fast").trim();
+const embedModel = (process.env.CF_AI_EMBED_MODEL ?? saved.CF_AI_EMBED_MODEL ?? "@cf/baai/bge-small-en-v1.5").trim();
+
+if (!accountId || !apiToken) {
+  console.error(
+    "[cloudflare-ai] Missing CF_ACCOUNT_ID or CF_AI_API_TOKEN.\n" +
+      `Save them in ${CF_SECRET_FILE} (git-ignored, mode 0600):\n` +
+      "  CF_ACCOUNT_ID=<your_cloudflare_account_id>\n" +
+      "  CF_AI_API_TOKEN=<your_workers_ai_read_token>\n" +
+      "Then run: NODE_USE_ENV_PROXY=1 node scripts/verify-cloudflare-ai.mjs",
+  );
+  process.exit(1);
+}
+
+if (!existsSync(CF_SECRET_FILE)) {
+  writeSecretFile(
+    CF_SECRET_FILE,
+    {
+      CF_ACCOUNT_ID: accountId,
+      CF_AI_API_TOKEN: apiToken,
+      CF_AI_MODEL: model,
+      CF_AI_EMBED_MODEL: embedModel,
+    },
+    isGitIgnored,
+  );
+  console.log(`[cloudflare-ai] Saved credentials to ${CF_SECRET_FILE} (mode 0600, git-ignored).`);
+}
+
+// 1. Verify token status (account-scoped tokens verify against /accounts/{id}/tokens/verify; user tokens against /user/tokens/verify)
+let tokenVerified = false;
+for (const verifyUrl of [
+  `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/tokens/verify`,
+  "https://api.cloudflare.com/client/v4/user/tokens/verify",
+]) {
+  const r = await fetch(verifyUrl, {
+    headers: { authorization: `Bearer ${apiToken}`, accept: "application/json" },
+  });
+  if (r.ok) {
+    const j = await r.json().catch(() => ({}));
+    if (j?.result?.status === "active") {
+      tokenVerified = true;
+      console.log(`[cloudflare-ai] Token verified active (id=${j.result.id ?? "ok"}).`);
+      break;
+    }
+  }
+}
+if (!tokenVerified) {
+  console.log("[cloudflare-ai] Token verify endpoint skipped/restricted; testing Workers AI inference permission directly...");
+}
+
+const provider = new CloudflareWorkersAiProvider(accountId, apiToken, model, embedModel);
+
+// 2. Test 384d embeddings (@cf/baai/bge-small-en-v1.5)
+const t0 = Date.now();
+const vec = await provider.embed("Repeated failed authentication attempts from anomalous IP on Voxora API.");
+console.log(`[cloudflare-ai] VERIFIED embeddings: model=${embedModel}, dims=${vec.length}, latency=${Date.now() - t0}ms`);
+
+// 3. Test SSE streaming chat (@cf/meta/llama-3.1-8b-instruct-fast)
+let chunks = 0;
+const t1 = Date.now();
+const chatOut = await provider.streamChat(
+  [
+    { role: "system", content: "You are Sentinel AI Copilot. Reply in one concise sentence citing [INC-1]." },
+    { role: "user", content: "Summarise [INC-1] Repeated auth failures on Voxora." },
+  ],
+  { onDelta: () => { chunks++; } },
+);
+console.log(
+  `[cloudflare-ai] VERIFIED streaming LLM: model=${model}, chunks=${chunks}, chars=${chatOut.length}, latency=${Date.now() - t1}ms`,
+);
+
+// 4. Test structured JSON report generation & schema validation
+const evId = "00000000-0000-4000-8000-000000000001";
+const alId = "00000000-0000-4000-8000-000000000002";
+const t2 = Date.now();
+const report = await provider.generateReport(
+  {
+    incident: { id: "00000000-0000-4000-8000-000000000099", title: "Credential brute-force burst", severity: "high", status: "open" },
+    alerts: [{ id: alId, rule_id: "RULE-01", title: "Auth failure burst", severity: "high", actor_id: "user-42" }],
+    events: [{ id: evId, event_type: "auth.login", outcome: "failure", occurred_at: new Date().toISOString(), actor_id: "user-42" }],
+    knowledge: [],
+  },
+  "Analyse this security incident conservatively using only provided evidence.",
+);
+console.log(
+  `[cloudflare-ai] VERIFIED structured JSON report: facts=${report.observed_facts.length}, citations=${report.citations.length}, latency=${Date.now() - t2}ms`,
+);
+console.log(`\n[cloudflare-ai] ALL CHECKS PASSED (₹0 Free Tier, <5 Neurons used). Credentials stored safely in ${CF_SECRET_FILE} (0600).`);

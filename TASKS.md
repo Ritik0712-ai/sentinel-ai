@@ -12,7 +12,7 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 | M5 | Independent policy, approval and isolated response | VERIFIED (local API/DB/response-worker/demo-app) |
 | M6 | Remaining UI, notifications, reports, docs and governance | VERIFIED (local API/DB + web build) |
 | M7 | Usage, operator controls, resilience and full regression | VERIFIED (local org usage/retention/export/SSE + full regression) |
-| M8 | Local release and zero-cost hosted beta readiness | IMPLEMENTED & LOCALLY VERIFIED (`cloud-beta-deployment`: Neon/Render/Vercel/Cloudflare Workers AI/Gmail REST API + historical Copilot auth fix + Voxora integration readiness; live cloud provisioning BLOCKED on external account credentials B11) |
+| M8 | Local release and zero-cost hosted beta readiness | IN_PROGRESS — Neon Free PG17 (`sentinel-ai-beta` / `dry-brook-02175253`) PROVISIONED & LIVE-VERIFIED (`Voxora` & all 8 existing projects untouched); awaiting external Cloudflare, Gmail OAuth, Render & Vercel credentials/logins (B11) |
 | M9 | Customer validation and commercial release gates | BLOCKED (B05, B06) |
 
 Expand only the active milestone into small tasks with requirement IDs, affected files and checks. See docs/IMPLEMENTATION_PLAN.md. Do not count tests or commits as features.
