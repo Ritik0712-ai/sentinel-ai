@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { loadEnv } from "@sentinel/config";
-import { smtpMailer, MailDeliveryError, isNonRoutableAddress, classifyMailError } from "../auth/mailer.js";
+import {
+  smtpMailer,
+  MailDeliveryError,
+  isNonRoutableAddress,
+  classifyMailError,
+  buildGmailRawMessage,
+} from "../auth/mailer.js";
 import { renderEmailTemplate } from "./templates.js";
 
 const baseEnv = {
@@ -202,5 +208,75 @@ describe("Sentinel AI mailer & branded templates", () => {
     expect(classified).toBeInstanceOf(MailDeliveryError);
     expect(classified.code).toBe("smtp_auth_failed");
     expect(classified.safeMessage).not.toContain("supersecretapppass");
+  });
+
+  it("delivers hosted emails via Gmail REST API over HTTPS, caches OAuth tokens, and handles invalid_grant safely", async () => {
+    const raw = buildGmailRawMessage({
+      from: "Sentinel AI <sentinelai.notification@gmail.com>",
+      to: "engineer@gmail.com",
+      subject: "Verify your Sentinel AI email",
+      text: "Verify link: https://sentinel-ai-beta.vercel.app/api/auth/verify-email?token=abc",
+      html: "<p>Verify</p>",
+    });
+    const decodedMime = Buffer.from(raw, "base64url").toString("utf8");
+    expect(decodedMime).toContain("multipart/alternative");
+    expect(decodedMime).toContain("From: Sentinel AI <sentinelai.notification@gmail.com>");
+
+    const mockFetch = vi
+      .fn()
+      // 1. OAuth token exchange
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: "ya29.access_tok_1", expires_in: 3600 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      // 2. Gmail API send #1
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "msg_1" }), { status: 200 }))
+      // 3. Gmail API send #2 (reuses cached access_token without extra OAuth call!)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "msg_2" }), { status: 200 }));
+
+    const env = loadEnv({
+      APP_ENV: "hosted_beta",
+      DATABASE_URL: "postgres://neondb_owner:p@ep-1.aws.neon.tech/neondb?sslmode=require",
+      APP_DATABASE_URL: "postgres://sentinel_app:p@ep-1-pooler.aws.neon.tech/neondb?sslmode=require",
+      AUTH_SECRET: "z".repeat(32),
+      PUBLIC_BASE_URL: "https://sentinel-ai-beta.vercel.app",
+      GMAIL_OAUTH_CLIENT_ID: "cid.apps.googleusercontent.com",
+      GMAIL_OAUTH_CLIENT_SECRET: "csecret",
+      GMAIL_OAUTH_REFRESH_TOKEN: "1//refresh_tok",
+      GMAIL_SENDER_EMAIL: "sentinelai.notification@gmail.com",
+    });
+
+    const mailer = smtpMailer(env, { fetchImpl: mockFetch as unknown as typeof fetch });
+    expect(mailer.provider).toBe("gmail_api");
+    expect(mailer.isConfigured()).toBe(true);
+
+    await mailer.sendTemplate("engineer@gmail.com", {
+      category: "account_verification",
+      url: "https://sentinel-ai-beta.vercel.app/api/auth/verify-email?token=1",
+    });
+    await mailer.sendTemplate("engineer2@gmail.com", {
+      category: "password_reset",
+      url: "https://sentinel-ai-beta.vercel.app/api/auth/reset-password/2",
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(3); // 1 token refresh + 2 sends
+
+    // Revoked refresh token -> oauth_token_expired without leaking secret
+    const expiredFetch = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked 1//refresh_tok" }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const mailerExpired = smtpMailer(env, { fetchImpl: expiredFetch as unknown as typeof fetch });
+    await expect(
+      mailerExpired.sendTemplate("engineer@gmail.com", {
+        category: "account_verification",
+        url: "https://sentinel-ai-beta.vercel.app/api/auth/verify-email?token=3",
+      }),
+    ).rejects.toSatisfy((err: MailDeliveryError) => {
+      return err.code === "oauth_token_expired" && !err.safeMessage.includes("1//refresh_tok");
+    });
   });
 });

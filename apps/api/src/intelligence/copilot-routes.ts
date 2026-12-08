@@ -4,9 +4,12 @@ import type pg from "pg";
 import {
   AiUnavailableError,
   buildCopilotChatTurns,
-  filterAuthorisedCitations,
+  filterAuthorisedChatHistory,
+  isStoredTurnAuthorised,
   postProcessCopilotAnswer,
+  reserveDailyAiBudget,
   retrieveCopilotEvidence,
+  sanitizeStoredCopilotMessage,
   ScopeDeniedError,
   selectProvider,
   type CitationKind,
@@ -21,7 +24,7 @@ import { getSessionUser } from "../auth/plugin.js";
 import * as orgSvc from "../org/service.js";
 import * as sec from "../org/security.js";
 import * as apps from "../org/apps.js";
-import type { Ctx, ScopedFn } from "../org/routes.js";
+import { origin as checkOrigin, type Ctx, type ScopedFn } from "../org/routes.js";
 
 const uuid = z.string().uuid();
 
@@ -32,16 +35,15 @@ const scopeSchema = z.object({
   incident_id: uuid.nullable().optional(),
 });
 
-// Bounded per-user rate limit (30 req / 5 min) & host concurrency guard (max 2 concurrent local inferences)
+// Bounded per-user rate limit & host concurrency guard
 const userRate = new Map<string, number[]>();
 let activeGenerations = 0;
-const MAX_CONCURRENT_GENERATIONS = 2;
 
-function checkCopilotRateLimit(userId: string) {
+function checkCopilotRateLimit(userId: string, hourlyLimit = 25) {
   const now = Date.now();
-  const windowStart = now - 5 * 60_000;
+  const windowStart = now - 60 * 60_000;
   const recent = (userRate.get(userId) ?? []).filter((t) => t > windowStart);
-  if (recent.length >= 30) throw new AppError(429, "rate_limited", "Copilot rate limit exceeded; please wait a moment");
+  if (recent.length >= hourlyLimit) throw new AppError(429, "rate_limited", "Copilot hourly rate limit exceeded; please wait before sending more queries.");
   recent.push(now);
   userRate.set(userId, recent);
 }
@@ -158,7 +160,12 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
       ];
 
       return {
-        ai: { provider: provider.name, model: provider.model },
+        ai: {
+          provider: provider.name,
+          model: provider.model,
+          embed_model: provider.embedModel,
+          configured: provider.isConfigured(),
+        },
         scopes: { applications: appList, environments: envs, incidents: incs },
         suggestion_groups,
       };
@@ -236,16 +243,13 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
 
       const lim = Math.min(100, Math.max(1, Number((req.query as { limit?: string }).limit ?? 60) || 60));
       const mr = await cl.query(
-        `select id, role, content, citations, follow_ups, recommended_actions, provider, model, latency_ms, created_at
+        `select id, role, content, citations, follow_ups, recommended_actions, access_scope, provider, model, latency_ms, created_at
          from intelligence.copilot_messages
          where organisation_id=$1 and thread_id=$2
          order by created_at asc, id asc limit $3`,
         [p.orgId, tid.data, lim]);
 
-      const messages = mr.rows.map((m) => ({
-        ...m,
-        citations: filterAuthorisedCitations(m.citations, access),
-      }));
+      const messages = mr.rows.map((m) => sanitizeStoredCopilotMessage(m, access));
       return { thread, messages };
     }) });
 
@@ -298,7 +302,7 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
   // 7. Send message / Regenerate (JSON or real-time SSE stream, NO DB tx held during model inference!)
   app.route({ method: "POST", url: `${O}/:orgId/copilot/threads/:threadId/messages`, config: { access: "investigation.read" }, handler: async (req, reply) => {
     // Origin CSRF check
-    if (req.headers.origin !== new URL(c.baseUrl).origin) throw new AppError(403, "csrf", "Origin not allowed");
+    checkOrigin(c, req);
     const user = await getSessionUser(c.auth, req);
     if (!user) throw new AppError(401, "unauthenticated", "Authentication required");
 
@@ -317,15 +321,22 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
       throw new AppError(400, "invalid_body", "Question is required unless regenerating");
     }
 
-    checkCopilotRateLimit(user.id);
-    if (activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
-      throw new AppError(429, "ai_busy", "Local AI model is busy processing other requests; please retry shortly");
+    const maxConcurrency = c.env?.AI_MAX_CONCURRENCY ?? 2;
+    const userHourlyLimit = c.env?.AI_USER_HOURLY_LIMIT ?? 25;
+    const dailyBudgetLimit = c.env?.AI_DAILY_REQUEST_LIMIT ?? 1000;
+
+    checkCopilotRateLimit(user.id, userHourlyLimit);
+    if (activeGenerations >= maxConcurrency) {
+      throw new AppError(429, "ai_busy", "AI service is busy processing another request; please retry in a few seconds.");
     }
 
     const pol = c.policy ?? sec.DEFAULT_POLICY;
     const provider = selectProvider();
+    if (!provider.isConfigured()) {
+      throw new AppError(503, "ai_not_configured", `AI provider '${provider.name}' is not configured yet.`);
+    }
 
-    // --- SHORT TRANSACTION 1: Auth, RBAC, Persist User Turn & Bounded Read-Only Retrieval ---
+    // --- SHORT TRANSACTION 1: Auth, RBAC, Budget Check, Persist User Turn & Bounded Read-Only Retrieval ---
     const prep = await withTenant(c.pool, { userId: user.id, orgId }, async (cl) => {
       const m = await orgSvc.getMembership(cl, orgId, user.id);
       if (!m) return { kind: "not_found" as const };
@@ -358,11 +369,15 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
         return { kind: "not_found" as const };
       }
 
+      const budget = await reserveDailyAiBudget(cl, provider.name, dailyBudgetLimit, { requests: 1, embeddings: 1 });
+      if (budget.requestsUsed > budget.dailyLimit) {
+        return { kind: "quota_exceeded" as const };
+      }
+
       let effectiveQuestion = b.data.question?.trim() ?? "";
       let userMessageRow: Record<string, unknown> | null = null;
 
       if (b.data.regenerate) {
-        // Delete trailing assistant turn if present, and read last user turn
         const lastTwo = (await cl.query<{ id: string; role: string; content: string }>(
           "select id, role, content from intelligence.copilot_messages where organisation_id=$1 and thread_id=$2 order by created_at desc, id desc limit 2",
           [orgId, threadId])).rows;
@@ -378,7 +393,6 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
           "insert into intelligence.copilot_messages (organisation_id,thread_id,role,content) values ($1,$2,'user',$3) returning id, role, content, created_at",
           [orgId, threadId, effectiveQuestion]);
         userMessageRow = ins.rows[0];
-        // Auto-title untitled threads from first question
         if (thread.title === "New security conversation") {
           const autoTitle = effectiveQuestion.replace(/\s+/g, " ").slice(0, 72);
           await cl.query("update intelligence.copilot_threads set title=$2, updated_at=now() where id=$1", [threadId, autoTitle]);
@@ -387,13 +401,19 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
         }
       }
 
-      const priorRows = (await cl.query<{ role: "user" | "assistant"; content: string }>(
-        "select role, content from intelligence.copilot_messages where organisation_id=$1 and thread_id=$2 order by created_at desc, id desc limit 9",
+      const priorRows = (await cl.query<{
+        role: "user" | "assistant";
+        content: string;
+        citations: unknown;
+        access_scope: unknown;
+      }>(
+        "select role, content, citations, access_scope from intelligence.copilot_messages where organisation_id=$1 and thread_id=$2 order by created_at desc, id desc limit 9",
         [orgId, threadId])).rows.reverse();
-      // Exclude the current trailing user turn since buildCopilotChatTurns appends `effectiveQuestion`
-      const historyWithoutCurrent = priorRows.length > 0 && priorRows[priorRows.length - 1]!.role === "user"
+      const rawHistory = priorRows.length > 0 && priorRows[priorRows.length - 1]!.role === "user"
         ? priorRows.slice(0, -1)
         : priorRows;
+      // Historical Copilot Security: strip any prior assistant turns whose evidence scope was revoked!
+      const historyWithoutCurrent = filterAuthorisedChatHistory(rawHistory, access);
 
       let evidence;
       try {
@@ -409,15 +429,64 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
     if (prep.kind === "not_found") throw notFound();
     if (prep.kind === "expired") throw new AppError(401, "session_expired", "Privileged session expired; please sign in again");
     if (prep.kind === "denied") throw new AppError(403, prep.code, prep.code === "mfa_required" ? "Enrol TOTP before using this capability" : "Forbidden");
+    if (prep.kind === "quota_exceeded") {
+      throw new AppError(429, "ai_quota_exceeded", "Daily free-tier AI inference quota reached. Inference pauses until 00:00 UTC reset (no paid fallback).");
+    }
 
     // --- MODEL INFERENCE PHASE (Outside DB transaction!) ---
+    const {
+      scope: readyScope,
+      evidence: readyEvidence,
+      historyWithoutCurrent,
+      effectiveQuestion,
+      userMessageRow,
+    } = prep;
     const abortCtl = new AbortController();
     const onClose = () => { if (!reply.raw.writableEnded) abortCtl.abort(); };
     req.raw.on("close", onClose);
 
-    const turns = buildCopilotChatTurns(prep.evidence, prep.historyWithoutCurrent, prep.effectiveQuestion);
+    const turns = buildCopilotChatTurns(readyEvidence, historyWithoutCurrent, effectiveQuestion);
     const t0 = Date.now();
     activeGenerations++;
+
+    async function persistAssistantIfStillPermitted(processed: ReturnType<typeof postProcessCopilotAnswer>, latencyMs: number) {
+      return withTenant(c.pool, { userId: user!.id, orgId }, async (cl) => {
+        const m = await orgSvc.getMembership(cl, orgId, user!.id);
+        if (!m) return null;
+        const postPrincipal: Principal = { userId: user!.id, orgId, role: m.role, mfaEnabled: user!.twoFactorEnabled };
+        if (!can(postPrincipal, "investigation.read").ok) return null;
+        const postAccess = await resolveRetrievalAccess(cl, postPrincipal);
+        try {
+          await assertScopePermitted(cl, postAccess, readyScope);
+        } catch {
+          return null;
+        }
+        // Revalidate that every application & capability used in prompt evidence is STILL authorised before persisting!
+        const candidateTurn = {
+          role: "assistant",
+          citations: processed.citations,
+          access_scope: readyEvidence.accessScope,
+        };
+        if (!isStoredTurnAuthorised(candidateTurn, postAccess)) {
+          return null;
+        }
+
+        const ins = await cl.query(
+          `insert into intelligence.copilot_messages
+           (organisation_id,thread_id,role,content,citations,follow_ups,recommended_actions,access_scope,provider,model,latency_ms)
+           values ($1,$2,'assistant',$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9,$10)
+           returning id, role, content, citations, follow_ups, recommended_actions, provider, model, latency_ms, created_at`,
+          [orgId, threadId, processed.content, JSON.stringify(processed.citations), JSON.stringify(processed.followUps),
+           JSON.stringify(processed.recommendedActions), JSON.stringify(readyEvidence.accessScope), provider.name, provider.model, latencyMs]);
+        await cl.query("update intelligence.copilot_threads set updated_at=now() where id=$1", [threadId]);
+        await writeAudit(cl, {
+          orgId, actorId: user!.id, action: "copilot.message", targetType: "copilot_thread", targetId: threadId,
+          result: "success", requestId: req.id,
+          metadata: { scope_kind: readyScope.kind, provider: provider.name, model: provider.model, citations: processed.citations.length, latency_ms: latencyMs },
+        });
+        return ins.rows[0];
+      });
+    }
 
     if (b.data.stream) {
       reply.raw.writeHead(200, {
@@ -428,7 +497,7 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
       const sendEvent = (event: string, data: unknown) => {
         if (!reply.raw.writableEnded) reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
-      if (prep.userMessageRow) sendEvent("user_message", prep.userMessageRow);
+      if (userMessageRow) sendEvent("user_message", userMessageRow);
 
       try {
         const rawText = await provider.streamChat(turns, {
@@ -436,33 +505,21 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
           onDelta: (delta) => sendEvent("delta", { delta }),
         });
         const latencyMs = Date.now() - t0;
-        const processed = postProcessCopilotAnswer(rawText, prep.evidence, orgId);
-
-        // --- SHORT TRANSACTION 2: Persist Assistant Turn & Audit ---
-        const saved = await withTenant(c.pool, { userId: user.id, orgId }, async (cl) => {
-          const m = await orgSvc.getMembership(cl, orgId, user.id);
-          if (!m) return null;
-          const ins = await cl.query(
-            `insert into intelligence.copilot_messages
-             (organisation_id,thread_id,role,content,citations,follow_ups,recommended_actions,provider,model,latency_ms)
-             values ($1,$2,'assistant',$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9)
-             returning id, role, content, citations, follow_ups, recommended_actions, provider, model, latency_ms, created_at`,
-            [orgId, threadId, processed.content, JSON.stringify(processed.citations), JSON.stringify(processed.followUps),
-             JSON.stringify(processed.recommendedActions), provider.name, provider.model, latencyMs]);
-          await cl.query("update intelligence.copilot_threads set updated_at=now() where id=$1", [threadId]);
-          await writeAudit(cl, {
-            orgId, actorId: user.id, action: "copilot.message", targetType: "copilot_thread", targetId: threadId,
-            result: "success", requestId: req.id,
-            metadata: { scope_kind: prep.scope.kind, provider: provider.name, model: provider.model, citations: processed.citations.length, latency_ms: latencyMs },
+        const processed = postProcessCopilotAnswer(rawText, readyEvidence, orgId);
+        const saved = await persistAssistantIfStillPermitted(processed, latencyMs);
+        if (saved) {
+          sendEvent("done", { assistant_message: saved });
+        } else {
+          sendEvent("error", {
+            code: "permissions_changed",
+            message: "Your workspace or application permissions changed during generation; response withheld.",
           });
-          return ins.rows[0];
-        });
-        if (saved) sendEvent("done", { assistant_message: saved });
+        }
       } catch (e) {
         if (abortCtl.signal.aborted) {
           sendEvent("cancelled", { message: "Generation stopped" });
         } else if (e instanceof AiUnavailableError) {
-          sendEvent("error", { code: "ai_unavailable", message: "Local AI model (Ollama) is currently offline or unreachable." });
+          sendEvent("error", { code: e.code, message: e.message });
         } else {
           sendEvent("error", { code: "ai_failed", message: "Copilot could not complete this response." });
         }
@@ -478,29 +535,17 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
     try {
       const rawText = await provider.streamChat(turns, { signal: abortCtl.signal });
       const latencyMs = Date.now() - t0;
-      const processed = postProcessCopilotAnswer(rawText, prep.evidence, orgId);
-
-      const saved = await withTenant(c.pool, { userId: user.id, orgId }, async (cl) => {
-        const m = await orgSvc.getMembership(cl, orgId, user.id);
-        if (!m) throw notFound();
-        const ins = await cl.query(
-          `insert into intelligence.copilot_messages
-           (organisation_id,thread_id,role,content,citations,follow_ups,recommended_actions,provider,model,latency_ms)
-           values ($1,$2,'assistant',$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9)
-           returning id, role, content, citations, follow_ups, recommended_actions, provider, model, latency_ms, created_at`,
-          [orgId, threadId, processed.content, JSON.stringify(processed.citations), JSON.stringify(processed.followUps),
-           JSON.stringify(processed.recommendedActions), provider.name, provider.model, latencyMs]);
-        await cl.query("update intelligence.copilot_threads set updated_at=now() where id=$1", [threadId]);
-        await writeAudit(cl, {
-          orgId, actorId: user.id, action: "copilot.message", targetType: "copilot_thread", targetId: threadId,
-          result: "success", requestId: req.id,
-          metadata: { scope_kind: prep.scope.kind, provider: provider.name, model: provider.model, citations: processed.citations.length, latency_ms: latencyMs },
-        });
-        return ins.rows[0];
-      });
-      return reply.code(201).send({ user_message: prep.userMessageRow, assistant_message: saved });
+      const processed = postProcessCopilotAnswer(rawText, readyEvidence, orgId);
+      const saved = await persistAssistantIfStillPermitted(processed, latencyMs);
+      if (!saved) {
+        throw new AppError(403, "permissions_changed", "Workspace permissions changed during generation; response withheld.");
+      }
+      return reply.code(201).send({ user_message: userMessageRow, assistant_message: saved });
     } catch (e) {
-      if (e instanceof AiUnavailableError) throw new AppError(503, "ai_unavailable", "Local AI model (Ollama) is currently offline or unreachable.");
+      if (e instanceof AiUnavailableError) {
+        const status = e.code === "ai_quota_exceeded" ? 429 : 503;
+        throw new AppError(status, e.code, e.message);
+      }
       throw e;
     } finally {
       activeGenerations = Math.max(0, activeGenerations - 1);

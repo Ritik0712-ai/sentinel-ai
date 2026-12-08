@@ -1,0 +1,82 @@
+# Render Free Blueprint for Sentinel AI Backend API + Adaptive Embedded Worker.
+# Coexists safely in the same Render workspace as Voxora by sleeping after 15m HTTP inactivity (zero artificial keep-alive).
+# Next.js frontend (apps/web) is deployed separately on Vercel Hobby with API_ORIGIN pointing to this service.
+services:
+  - type: web
+    name: sentinel-ai-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @sentinel/config build && pnpm --filter @sentinel/database build && pnpm --filter @sentinel/ai build && pnpm --filter @sentinel/worker build && pnpm --filter @sentinel/api build
+    startCommand: node apps/api/dist/server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: hosted_beta
+      - key: TRUSTED_PROXY
+        value: "true"
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: DB_STORAGE_WARN_MB
+        value: "250"
+      - key: DB_STORAGE_HARD_LIMIT_MB
+        value: "450"
+      - key: REGISTRATION_MODE
+        value: invite_only
+      - key: HOSTED_MAX_ACCOUNTS
+        value: "10"
+      - key: RESPONSE_EXECUTION_ENABLED
+        value: "false"
+      - key: EMBEDDED_WORKER_ENABLED
+        value: "true"
+      - key: WORKER_CONCURRENCY
+        value: "1"
+      - key: AI_PROVIDER
+        value: cloudflare
+      - key: CF_AI_MODEL
+        value: "@cf/meta/llama-3.1-8b-instruct-fast"
+      - key: CF_AI_EMBED_MODEL
+        value: "@cf/baai/bge-small-en-v1.5"
+      - key: AI_DAILY_REQUEST_LIMIT
+        value: "120"
+      - key: AI_USER_HOURLY_LIMIT
+        value: "25"
+      - key: AI_MAX_CONCURRENCY
+        value: "1"
+      - key: MAIL_PROVIDER
+        value: gmail_api
+      - key: EMAIL_DAILY_QUOTA
+        value: "50"
+      - key: EMAIL_RECIPIENT_HOURLY_LIMIT
+        value: "8"
+      # Set these secret / deployment-specific values in the Render Dashboard (never commit real secrets):
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: EXTRA_TRUSTED_ORIGINS
+        sync: false
+      - key: REGISTRATION_ALLOWED_EMAILS
+        sync: false
+      - key: CF_ACCOUNT_ID
+        sync: false
+      - key: CF_AI_API_TOKEN
+        sync: false
+      - key: GMAIL_OAUTH_CLIENT_ID
+        sync: false
+      - key: GMAIL_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_OAUTH_REFRESH_TOKEN
+        sync: false
+      - key: GMAIL_SENDER_EMAIL
+        sync: false
+      - key: MAIL_FROM
+        sync: false

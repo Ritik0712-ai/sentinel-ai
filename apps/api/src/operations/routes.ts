@@ -20,8 +20,28 @@ export function registerOperationsRoutes(app: FastifyInstance, c: Ctx, scoped: S
       const al = (await cl.query("select count(*)::int n from incidents.alerts where organisation_id=$1", [p.orgId])).rows[0].n;
       const inc = (await cl.query("select count(*)::int n from incidents.incidents where organisation_id=$1 and status not in ('resolved','false_positive','benign')", [p.orgId])).rows[0].n;
       const prop = (await cl.query("select count(*)::int n from governance.response_proposals where organisation_id=$1 and status='pending_approval'", [p.orgId])).rows[0].n;
+      const queuedJobs = (await cl.query("select count(*)::int n from operations.job_outbox where organisation_id=$1 and status in ('queued','processing')", [p.orgId])).rows[0].n;
       const health = (await cl.query("select state, count(*)::int n from core.integration_health where organisation_id=$1 group by state", [p.orgId])).rows;
-      return { events_total: ev, alerts_total: al, open_incidents: inc, pending_proposals: prop, integration_health: health };
+      const dbMb = (await cl.query("select round((pg_database_size(current_database())::numeric / (1024 * 1024)), 2)::float as mb")).rows[0]?.mb ?? null;
+      return {
+        events_total: ev,
+        alerts_total: al,
+        open_incidents: inc,
+        pending_proposals: prop,
+        queued_jobs: queuedJobs,
+        integration_health: health,
+        runtime: {
+          profile: c.env?.APP_ENV ?? "development",
+          hosted_beta: c.env?.APP_ENV === "hosted_beta",
+          ai_provider: c.env?.AI_PROVIDER ?? "ollama",
+          mail_provider: c.mailer.provider,
+          response_execution_enabled: c.env?.RESPONSE_EXECUTION_ENABLED ?? true,
+          embedded_worker: c.getWorkerStatus?.() ?? { enabled: false, state: "external", processedTotal: 0 },
+          storage_mb: dbMb,
+          storage_warn_mb: c.env?.DB_STORAGE_WARN_MB ?? 250,
+          storage_hard_limit_mb: c.env?.DB_STORAGE_HARD_LIMIT_MB ?? 450,
+        },
+      };
     }) });
 
   app.route({ method: "GET", url: `${O}/:orgId/usage`, config: { access: "usage.read" }, handler: async (req) =>

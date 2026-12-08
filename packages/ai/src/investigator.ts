@@ -84,14 +84,14 @@ export async function runInvestigation(c: pg.PoolClient, orgId: string, investig
     : [];
   await logToolCall(c, orgId, investigationId, "search_security_events", { count: events.length }, "ok", JSON.stringify(events).length);
 
-  // Tool 3: search_security_knowledge (hybrid RAG)
+  // Tool 3: search_security_knowledge (hybrid RAG with strict embedding-space isolation)
   const qText = `${incident.title} ${alertsR.rows.map((a) => a.title).join(" ")}`;
   let knowledge: { id: string; title: string; content: string }[] = [];
   try {
     const vec = await provider.embed(qText);
-    const chunks = await hybridSearch(c, orgId, qText, vec, 5);
+    const chunks = await hybridSearch(c, orgId, qText, vec, 5, { provider: provider.name, model: provider.embedModel });
     knowledge = chunks.map((k) => ({ id: k.id, title: k.title, content: k.content }));
-    await logToolCall(c, orgId, investigationId, "search_security_knowledge", { query: qText.slice(0, 120) }, "ok", JSON.stringify(knowledge).length);
+    await logToolCall(c, orgId, investigationId, "search_security_knowledge", { query: qText.slice(0, 120), embed_provider: provider.name, embed_model: provider.embedModel }, "ok", JSON.stringify(knowledge).length);
   } catch (e) {
     if (e instanceof AiUnavailableError) {
       await logToolCall(c, orgId, investigationId, "search_security_knowledge", { query: qText.slice(0, 120) }, "error", 0);

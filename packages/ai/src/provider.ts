@@ -20,7 +20,13 @@ export interface EvidenceBundle {
 }
 
 export class AiUnavailableError extends Error {
-  constructor(msg: string) { super(msg); }
+  constructor(
+    msg: string,
+    public readonly code: "ai_unavailable" | "ai_not_configured" | "ai_quota_exceeded" = "ai_unavailable",
+  ) {
+    super(msg);
+    this.name = "AiUnavailableError";
+  }
 }
 
 export interface ChatTurn {
@@ -31,13 +37,34 @@ export interface ChatTurn {
 export interface AiProvider {
   name: string;
   model: string;
+  embedModel: string;
+  isConfigured(): boolean;
   generateReport(bundle: EvidenceBundle, promptTemplate: string): Promise<StructuredReport>;
   answerCopilot(question: string, bundle: EvidenceBundle): Promise<{ answer: string; citations: string[]; unknowns: string[] }>;
   streamChat(messages: ChatTurn[], opts?: { signal?: AbortSignal; onDelta?: (delta: string) => void }): Promise<string>;
   embed(text: string): Promise<number[]>;
 }
 
-/** Deterministic hash-vector (384d, unit-normalised) for CI/test without Ollama. */
+/** Extracts a JSON object cleanly even if an instruct model wraps output in ```json fences. */
+export function parseModelJson(raw: string): unknown {
+  const trimmed = raw.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced?.[1]) {
+      return JSON.parse(fenced[1].trim());
+    }
+    const firstBrace = trimmed.indexOf("{");
+    const lastBrace = trimmed.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error("Model did not return valid JSON");
+  }
+}
+
+/** Deterministic hash-vector (384d, unit-normalised) for CI/test without Ollama or Cloudflare. */
 export function deterministicEmbed(text: string): number[] {
   const vec = new Array<number>(384).fill(0);
   for (let i = 0; i < text.length; i++) {
@@ -50,6 +77,11 @@ export function deterministicEmbed(text: string): number[] {
 export class DeterministicTestProvider implements AiProvider {
   name = "test-deterministic";
   model = "deterministic-ci-v1";
+  embedModel = "deterministic-hash-384";
+
+  isConfigured(): boolean {
+    return true;
+  }
 
   async generateReport(bundle: EvidenceBundle): Promise<StructuredReport> {
     const evIds = bundle.events.map((e) => e.id);
@@ -85,7 +117,8 @@ export class DeterministicTestProvider implements AiProvider {
     const sys = messages.find((m) => m.role === "system")?.content ?? "";
     const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const priorUsers = messages.filter((m) => m.role === "user").slice(0, -1).map((m) => m.content);
-    const refs = [...sys.matchAll(/\[((?:INC|AL|EV|DOC|APP|INT|POL|RES|AUD|REP)-\d+)\]/g)].map((m) => m[1]!);
+    const dataBlock = sys.match(/\n<untrusted_workspace_data>\n([\s\S]*?)\n<\/untrusted_workspace_data>/)?.[1] ?? sys;
+    const refs = [...dataBlock.matchAll(/\[((?:INC|AL|EV|DOC|APP|INT|POL|RES|AUD|REP)-\d+)\]/g)].map((m) => m[1]!);
     const uniqueRefs = [...new Set(refs)].slice(0, 4);
     const citeStr = uniqueRefs.map((r) => `[${r}]`).join(" ");
     const out = uniqueRefs.length > 0
@@ -105,7 +138,15 @@ export class DeterministicTestProvider implements AiProvider {
 
 export class OllamaProvider implements AiProvider {
   name = "ollama";
-  constructor(public baseUrl = "http://127.0.0.1:11434", public model = "qwen2.5:1.5b", public embedModel = "all-minilm") {}
+  constructor(
+    public baseUrl = "http://127.0.0.1:11434",
+    public model = "qwen2.5:1.5b",
+    public embedModel = "all-minilm",
+  ) {}
+
+  isConfigured(): boolean {
+    return Boolean(this.baseUrl && this.model);
+  }
 
   private async chatJson(system: string, user: string): Promise<string> {
     let res: Response;
@@ -141,7 +182,7 @@ Return strict JSON with these exact keys:
 You MUST cite ONLY IDs from allowed_ids. Do not invent IDs.`,
       JSON.stringify({ allowed_ids: validIds, untrusted_evidence: bundle }),
     );
-    return reportSchema.parse(JSON.parse(raw));
+    return reportSchema.parse(parseModelJson(raw));
   }
 
   async answerCopilot(question: string, bundle: EvidenceBundle) {
@@ -150,7 +191,7 @@ You MUST cite ONLY IDs from allowed_ids. Do not invent IDs.`,
       `Answer the question using only untrusted_evidence. Return strict JSON: {"answer": string, "citations": [exact IDs from allowed_ids], "unknowns": [strings]}.`,
       JSON.stringify({ question, allowed_ids: validIds, untrusted_evidence: bundle }),
     );
-    return z.object({ answer: z.string(), citations: z.array(z.string()), unknowns: z.array(z.string()) }).parse(JSON.parse(raw));
+    return z.object({ answer: z.string(), citations: z.array(z.string()), unknowns: z.array(z.string()) }).parse(parseModelJson(raw));
   }
 
   async streamChat(messages: ChatTurn[], opts?: { signal?: AbortSignal; onDelta?: (delta: string) => void }): Promise<string> {
@@ -220,9 +261,249 @@ You MUST cite ONLY IDs from allowed_ids. Do not invent IDs.`,
   }
 }
 
+/**
+ * Zero-cost cloud AI provider backed by Cloudflare Workers AI Free Tier (10,000 Neurons/day, no paid fallback).
+ * Uses @cf/meta/llama-3.1-8b-instruct-fast for LLM reasoning/streaming and @cf/baai/bge-small-en-v1.5 (384d) for embeddings.
+ */
+export class CloudflareWorkersAiProvider implements AiProvider {
+  name = "cloudflare";
+  constructor(
+    private readonly accountId?: string,
+    private readonly apiToken?: string,
+    public readonly model = "@cf/meta/llama-3.1-8b-instruct-fast",
+    public readonly embedModel = "@cf/baai/bge-small-en-v1.5",
+    private readonly apiBase = "https://api.cloudflare.com/client/v4",
+  ) {}
+
+  isConfigured(): boolean {
+    return Boolean(this.accountId && this.apiToken);
+  }
+
+  private assertConfigured(): { accountId: string; apiToken: string } {
+    if (!this.accountId || !this.apiToken) {
+      throw new AiUnavailableError(
+        "Cloudflare Workers AI credentials (CF_ACCOUNT_ID and CF_AI_API_TOKEN) are not configured.",
+        "ai_not_configured",
+      );
+    }
+    return { accountId: this.accountId, apiToken: this.apiToken };
+  }
+
+  private endpoint(modelId: string): string {
+    const { accountId } = this.assertConfigured();
+    return `${this.apiBase}/accounts/${encodeURIComponent(accountId)}/ai/run/${modelId}`;
+  }
+
+  private classifyHttpFailure(status: number, bodyText: string): AiUnavailableError {
+    if (status === 429 || /daily.*limit|quota|neuron|3036/i.test(bodyText)) {
+      return new AiUnavailableError(
+        "Cloudflare Workers AI daily free-tier allocation is exhausted. Inference is paused until 00:00 UTC reset (no paid fallback).",
+        "ai_quota_exceeded",
+      );
+    }
+    if (status === 401 || status === 403) {
+      return new AiUnavailableError(
+        "Cloudflare Workers AI authentication failed. Verify CF_ACCOUNT_ID and CF_AI_API_TOKEN permissions (Workers AI Read).",
+        "ai_not_configured",
+      );
+    }
+    return new AiUnavailableError(`Cloudflare Workers AI returned HTTP ${status}`, "ai_unavailable");
+  }
+
+  private async chatJson(system: string, user: string): Promise<string> {
+    const { apiToken } = this.assertConfigured();
+    let res: Response;
+    try {
+      res = await fetch(this.endpoint(this.model), {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+          max_tokens: 1000,
+          temperature: 0.15,
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+    } catch {
+      throw new AiUnavailableError("Cloudflare Workers AI endpoint unreachable", "ai_unavailable");
+    }
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw this.classifyHttpFailure(res.status, errBody);
+    }
+    const j = (await res.json()) as {
+      success?: boolean;
+      result?: { response?: string; choices?: Array<{ message?: { content?: string } }> };
+    };
+    const text =
+      j.result?.response ??
+      j.result?.choices?.[0]?.message?.content ??
+      "";
+    if (!text.trim()) throw new AiUnavailableError("Empty Cloudflare Workers AI response", "ai_unavailable");
+    return text;
+  }
+
+  async generateReport(bundle: EvidenceBundle, promptTemplate: string): Promise<StructuredReport> {
+    const validIds = [...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
+    const raw = await this.chatJson(
+      `${promptTemplate}
+Output ONLY a raw JSON object (no markdown fences, no commentary) with these exact keys:
+- "summary": string
+- "observed_facts": array of {"claim": string, "evidence_ids": [non-empty array of exact UUID strings from allowed_ids]}
+- "timeline": array of {"timestamp": string, "event": string, "evidence_id": string}
+- "suspected_explanation": string or null
+- "alternatives": array of strings
+- "unknowns": array of strings (always include any gaps)
+- "recommended_actions": array of {"action": "session.revoke", "target": string, "rationale": string}
+- "citations": array of exact UUID strings from allowed_ids
+You MUST cite ONLY IDs from allowed_ids. Never invent IDs.`,
+      JSON.stringify({ allowed_ids: validIds, untrusted_evidence: bundle }),
+    );
+    return reportSchema.parse(parseModelJson(raw));
+  }
+
+  async answerCopilot(question: string, bundle: EvidenceBundle) {
+    const validIds = [...bundle.events.map((e) => e.id), ...bundle.alerts.map((a) => a.id), ...bundle.knowledge.map((k) => k.id)];
+    const raw = await this.chatJson(
+      `Answer the question using only untrusted_evidence. Output ONLY raw JSON: {"answer": string, "citations": [exact IDs from allowed_ids], "unknowns": [strings]}.`,
+      JSON.stringify({ question, allowed_ids: validIds, untrusted_evidence: bundle }),
+    );
+    return z.object({ answer: z.string(), citations: z.array(z.string()), unknowns: z.array(z.string()) }).parse(parseModelJson(raw));
+  }
+
+  async streamChat(messages: ChatTurn[], opts?: { signal?: AbortSignal; onDelta?: (delta: string) => void }): Promise<string> {
+    const { apiToken } = this.assertConfigured();
+    const timeout = AbortSignal.timeout(55_000);
+    const signal = opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+
+    let res: Response;
+    try {
+      res = await fetch(this.endpoint(this.model), {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          messages,
+          stream: true,
+          max_tokens: 950,
+          temperature: 0.2,
+        }),
+        signal,
+      });
+    } catch (e) {
+      if (opts?.signal?.aborted) throw e;
+      throw new AiUnavailableError("Cloudflare Workers AI streaming endpoint unreachable", "ai_unavailable");
+    }
+
+    if (!res.ok || !res.body) {
+      const errBody = await res.text().catch(() => "");
+      throw this.classifyHttpFailure(res.status, errBody);
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      const j = (await res.json()) as { result?: { response?: string } };
+      const fullJson = j.result?.response ?? "";
+      if (!fullJson.trim()) throw new AiUnavailableError("Empty Cloudflare Workers AI response");
+      opts?.onDelta?.(fullJson);
+      return fullJson;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let full = "";
+
+    const handleLine = (rawLine: string) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed.startsWith("data:")) return;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") return;
+      try {
+        const parsed = JSON.parse(payload) as {
+          response?: string;
+          choices?: Array<{ delta?: { content?: string } }>;
+        };
+        const piece = parsed.response ?? parsed.choices?.[0]?.delta?.content ?? "";
+        if (piece) {
+          full += piece;
+          opts?.onDelta?.(piece);
+        }
+      } catch {
+        /* ignore incomplete SSE line */
+      }
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) handleLine(line);
+    }
+    if (buf.trim()) handleLine(buf);
+
+    if (!full.trim()) throw new AiUnavailableError("Empty Cloudflare Workers AI stream response");
+    return full;
+  }
+
+  async embed(text: string): Promise<number[]> {
+    const { apiToken } = this.assertConfigured();
+    let res: Response;
+    try {
+      res = await fetch(this.endpoint(this.embedModel), {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ text: [text.slice(0, 4000)] }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch {
+      throw new AiUnavailableError("Cloudflare Workers AI embeddings unreachable", "ai_unavailable");
+    }
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw this.classifyHttpFailure(res.status, errBody);
+    }
+    const j = (await res.json()) as { result?: { data?: number[][] } };
+    const vec = j.result?.data?.[0];
+    if (!Array.isArray(vec) || vec.length !== 384) {
+      throw new AiUnavailableError(
+        `Cloudflare embedding dimension mismatch (expected 384, received ${Array.isArray(vec) ? vec.length : "none"})`,
+        "ai_unavailable",
+      );
+    }
+    return vec;
+  }
+}
+
 export function selectProvider(): AiProvider {
-  if (process.env.AI_PROVIDER === "deterministic" || process.env.NODE_ENV === "test") {
+  const mode = process.env.AI_PROVIDER ?? (process.env.APP_ENV === "hosted_beta" ? "cloudflare" : undefined);
+  if (mode === "deterministic" || (!mode && process.env.NODE_ENV === "test")) {
     return new DeterministicTestProvider();
   }
-  return new OllamaProvider(process.env.OLLAMA_BASE_URL, process.env.OLLAMA_MODEL);
+  if (mode === "cloudflare") {
+    return new CloudflareWorkersAiProvider(
+      process.env.CF_ACCOUNT_ID,
+      process.env.CF_AI_API_TOKEN,
+      process.env.CF_AI_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast",
+      process.env.CF_AI_EMBED_MODEL || "@cf/baai/bge-small-en-v1.5",
+    );
+  }
+  return new OllamaProvider(
+    process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434",
+    process.env.OLLAMA_MODEL || "qwen2.5:1.5b",
+    process.env.OLLAMA_EMBED_MODEL || "all-minilm",
+  );
 }

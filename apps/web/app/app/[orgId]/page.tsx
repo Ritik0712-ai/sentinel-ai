@@ -15,7 +15,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   async function load() {
     const o = await api("GET", base);
     if (o.status === 401) { location.href = "/signin"; return; }
-    if (!o.ok) { setErr("Workspace not found."); return; }
+    if (!o.ok) { setErr(o.coldStart || o.networkError ? errMsg(o) : "Workspace not found."); return; }
     setOrg(o.data);
     setMembers((await api("GET", `${base}/members`)).data?.members ?? []);
     const a = (await api("GET", `${base}/applications`)).data?.applications ?? [];
@@ -111,6 +111,24 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     <p role="status" className="okm">{note}</p><p role="alert" className="err">{err}</p>
     {issuedKey && <div className="card"><b>Ingest API key (copy now — never shown again):</b><p><code>{issuedKey}</code></p></div>}
 
+    {dash?.runtime?.hosted_beta && (
+      <div className="card" role="note" style={{ borderColor: "var(--acc)", fontSize: 13.5 }}>
+        <strong>Restricted Hosted Beta Profile</strong> · AI: <code>{dash.runtime.ai_provider}</code> · Mail: <code>{dash.runtime.mail_provider}</code> · Worker: <code>{dash.runtime.embedded_worker?.state ?? "dormant"}</code>
+        <div style={{ color: "var(--mut)", marginTop: 4 }}>
+          Free-tier cloud compute scales to zero when idle (continuous 24/7 monitoring is not claimed). Accepted SDK events remain durable in PostgreSQL and process automatically when the service wakes. Consequential response target execution is disabled in the hosted beta.
+        </div>
+      </div>
+    )}
+    {dash && Number(dash.queued_jobs) > 0 && (
+      <div className="card" role="status" style={{ borderColor: "var(--med)", fontSize: 13.5 }}>
+        <strong>Outbox Processing:</strong> {dash.queued_jobs} durable job(s) queued in PostgreSQL awaiting worker sweep.
+      </div>
+    )}
+    {dash?.runtime?.storage_mb != null && dash.runtime.storage_mb >= dash.runtime.storage_warn_mb && (
+      <div className="card err" role="alert" style={{ fontSize: 13.5 }}>
+        <strong>Database Storage Warning:</strong> {dash.runtime.storage_mb} MB used (warning threshold: {dash.runtime.storage_warn_mb} MB, hard ingestion stop: {dash.runtime.storage_hard_limit_mb} MB).
+      </div>
+    )}
     {dash && <div className="card row">
       <div><b>Events</b><br />{dash.events_total}</div>
       <div><b>Alerts</b><br />{dash.alerts_total}</div>

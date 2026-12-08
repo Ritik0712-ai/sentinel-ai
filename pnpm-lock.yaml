@@ -200,6 +200,9 @@ importers:
       '@sentinel/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@sentinel/worker':
+        specifier: workspace:*
+        version: link:../worker
       better-auth:
         specifier: ^1.7.29
         version: 1.7.29(next@15.5.29(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@2.1.9(@types/node@22.20.7))

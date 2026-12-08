@@ -6,7 +6,8 @@ import { AppError, notFound } from "../errors.js";
 import { can, ROLES, type Capability, type Principal } from "../permissions.js";
 import { writeAudit } from "../audit.js";
 import { getSessionUser, toHeaders, type SessionUser } from "../auth/plugin.js";
-import type { Auth } from "../auth/auth.js";
+import { resolveTrustedOrigins, type Auth } from "../auth/auth.js";
+import type { Env } from "@sentinel/config";
 import { MailDeliveryError, type Mailer } from "../auth/mailer.js";
 import { dispatchEmailBatch, prepareWorkspaceNotifications, sendAccountSecurityEmail } from "../mail/notifications.js";
 import * as svc from "./service.js";
@@ -19,15 +20,29 @@ import { registerGovernanceRoutes } from "../governance/routes.js";
 import { registerOperationsRoutes } from "../operations/routes.js";
 import { registerPlatformRoutes } from "../platform/routes.js";
 
-export interface Ctx { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: sec.SecurityPolicy }
+export interface Ctx {
+  pool: pg.Pool;
+  auth: Auth;
+  mailer: Mailer;
+  baseUrl: string;
+  env?: Env;
+  onWorkQueued?: () => void;
+  getWorkerStatus?: () => { enabled: boolean; state: string; processedTotal: number };
+  policy?: sec.SecurityPolicy;
+}
 export type ScopedFn = <T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: pg.PoolClient, p: Principal, u: SessionUser) => Promise<T>) => Promise<T>;
 
 const uuid = z.string().uuid();
 const roleEnum = z.enum(ROLES as [string, ...string[]]);
-const origin = (c: Ctx, req: FastifyRequest) => {
-  // CSRF: cookie-authenticated mutations must come from our own origin.
+export const origin = (c: Ctx, req: FastifyRequest) => {
+  // CSRF: cookie-authenticated mutations must come from an explicitly trusted web origin.
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return;
-  if (req.headers.origin !== new URL(c.baseUrl).origin) throw new AppError(403, "csrf", "Origin not allowed");
+  const allowed = c.env
+    ? resolveTrustedOrigins(c.env)
+    : [new URL(c.baseUrl).origin];
+  if (!req.headers.origin || !allowed.includes(req.headers.origin)) {
+    throw new AppError(403, "csrf", "Origin not allowed");
+  }
 };
 
 async function requireUser(c: Ctx, req: FastifyRequest): Promise<SessionUser> {

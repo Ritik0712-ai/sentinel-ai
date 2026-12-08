@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { AiUnavailableError, chunkText, hybridSearch, selectProvider, toVectorLiteral } from "@sentinel/ai";
+import { AiUnavailableError, chunkText, hybridSearch, reserveDailyAiBudget, selectProvider, toVectorLiteral } from "@sentinel/ai";
 import { AppError, notFound } from "../errors.js";
 import { writeAudit } from "../audit.js";
+import * as apps from "../org/apps.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
 import { registerCopilotRoutes } from "./copilot-routes.js";
 
@@ -35,13 +36,62 @@ export function registerIntelligenceRoutes(app: FastifyInstance, c: Ctx, scoped:
       const chunks = chunkText(b.data.content);
       for (let i = 0; i < chunks.length; i++) {
         let vecLit: string | null = null;
-        try { vecLit = toVectorLiteral(await provider.embed(chunks[i]!)); } catch { /* keyword search still works */ }
+        try {
+          if (provider.isConfigured()) {
+            vecLit = toVectorLiteral(await provider.embed(chunks[i]!));
+          }
+        } catch {
+          /* keyword search still works */
+        }
         await cl.query(
-          "insert into intelligence.knowledge_chunks (document_id,organisation_id,scope_type,chunk_index,content,embedding) values ($1,$2,'tenant',$3,$4,$5::vector)",
-          [doc.id, p.orgId, i, chunks[i], vecLit]);
+          `insert into intelligence.knowledge_chunks
+           (document_id,organisation_id,scope_type,chunk_index,content,embedding,embedding_provider,embedding_model)
+           values ($1,$2,'tenant',$3,$4,$5::vector,$6,$7)`,
+          [doc.id, p.orgId, i, chunks[i], vecLit, vecLit ? provider.name : null, vecLit ? provider.embedModel : null],
+        );
       }
       await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "knowledge.upload", targetType: "knowledge_document", targetId: doc.id, result: "success", requestId: req.id });
       return reply.code(201).send(doc);
+    }) });
+
+  app.route({ method: "POST", url: `${O}/:orgId/knowledge/reindex`, config: { access: "knowledge.manage" }, handler: async (req) =>
+    scoped(c, req, "knowledge.manage", async (cl, p) => {
+      const provider = selectProvider();
+      if (!provider.isConfigured()) {
+        throw new AppError(503, "ai_not_configured", `Embedding provider '${provider.name}' is not configured.`);
+      }
+      const rows = (
+        await cl.query<{ id: string; content: string }>(
+          `select id, content from intelligence.knowledge_chunks
+           where organisation_id = $1 and scope_type = 'tenant'
+             and (embedding is null or embedding_provider is distinct from $2 or embedding_model is distinct from $3)
+           order by created_at asc limit 100`,
+          [p.orgId, provider.name, provider.embedModel],
+        )
+      ).rows;
+
+      let reindexed = 0;
+      for (const row of rows) {
+        const vec = await provider.embed(row.content);
+        await cl.query(
+          `update intelligence.knowledge_chunks
+           set embedding = $2::vector, embedding_provider = $3, embedding_model = $4
+           where id = $1 and organisation_id = $5`,
+          [row.id, toVectorLiteral(vec), provider.name, provider.embedModel, p.orgId],
+        );
+        reindexed++;
+      }
+      await writeAudit(cl, {
+        orgId: p.orgId,
+        actorId: p.userId,
+        action: "knowledge.reindex",
+        targetType: "organisation",
+        targetId: p.orgId,
+        result: "success",
+        requestId: req.id,
+        metadata: { reindexed, provider: provider.name, embed_model: provider.embedModel },
+      });
+      return { reindexed, provider: provider.name, embed_model: provider.embedModel };
     }) });
 
   app.route({ method: "POST", url: `${O}/:orgId/knowledge/documents/:id/approve`, config: { access: "knowledge.manage" }, handler: async (req) =>
@@ -75,23 +125,34 @@ export function registerIntelligenceRoutes(app: FastifyInstance, c: Ctx, scoped:
     }) });
 
   // Investigations
-  app.route({ method: "POST", url: `${O}/:orgId/incidents/:id/investigations`, config: { access: "investigation.run" }, handler: async (req, reply) =>
-    scoped(c, req, "investigation.run", async (cl, p) => {
+  app.route({ method: "POST", url: `${O}/:orgId/incidents/:id/investigations`, config: { access: "investigation.run" }, handler: async (req, reply) => {
+    const inv = await scoped(c, req, "investigation.run", async (cl, p) => {
       const incId = uuid.safeParse((req.params as { id: string }).id);
       if (!incId.success) throw notFound();
-      const inc = await cl.query("select id from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, incId.data]);
-      if (!inc.rowCount) throw notFound();
+      const inc = await cl.query<{ id: string; application_id: string }>("select id, application_id from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, incId.data]);
+      if (!inc.rows[0] || !(await apps.hasAppAccess(cl, p, inc.rows[0].application_id))) throw notFound();
       const provider = selectProvider();
-      const inv = (await cl.query(
+      if (!provider.isConfigured()) {
+        throw new AppError(503, "ai_not_configured", `AI provider '${provider.name}' is not configured yet.`);
+      }
+      const dailyLimit = c.env?.AI_DAILY_REQUEST_LIMIT ?? 1000;
+      const budget = await reserveDailyAiBudget(cl, provider.name, dailyLimit, { requests: 1, embeddings: 1 });
+      if (budget.requestsUsed > budget.dailyLimit) {
+        throw new AppError(429, "ai_quota_exceeded", "Daily free-tier AI investigation budget reached. Inference pauses until 00:00 UTC reset.");
+      }
+      const created = (await cl.query(
         `insert into intelligence.investigations (organisation_id,incident_id,status,provider,model,prompt_id,prompt_version,created_by)
          values ($1,$2,'queued',$3,$4,'investigator-core',1,$5) returning id, status, provider, model, created_at`,
         [p.orgId, incId.data, provider.name, provider.model, p.userId])).rows[0];
       await cl.query(
         "insert into operations.job_outbox (organisation_id,job_type,payload) values ($1,'investigation.run',$2::jsonb)",
-        [p.orgId, JSON.stringify({ investigation_id: inv.id, request_id: req.id })]);
-      await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "investigation.start", targetType: "investigation", targetId: inv.id, result: "success", requestId: req.id });
-      return reply.code(202).send(inv);
-    }) });
+        [p.orgId, JSON.stringify({ investigation_id: created.id, request_id: req.id })]);
+      await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "investigation.start", targetType: "investigation", targetId: created.id, result: "success", requestId: req.id });
+      return created;
+    });
+    c.onWorkQueued?.();
+    return reply.code(202).send(inv);
+  } });
 
   app.route({ method: "GET", url: `${O}/:orgId/incidents/:id/investigations`, config: { access: "investigation.read" }, handler: async (req) =>
     scoped(c, req, "investigation.read", async (cl, p) => {
@@ -127,8 +188,16 @@ export function registerIntelligenceRoutes(app: FastifyInstance, c: Ctx, scoped:
       const incId = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ question: z.string().min(2).max(1000) }).strict().safeParse(req.body);
       if (!incId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
-      const inc = (await cl.query("select id, title, severity, status from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, incId.data])).rows[0];
-      if (!inc) throw notFound();
+      const inc = (await cl.query<{ id: string; application_id: string; title: string; severity: string; status: string }>("select id, application_id, title, severity, status from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, incId.data])).rows[0];
+      if (!inc || !(await apps.hasAppAccess(cl, p, inc.application_id))) throw notFound();
+      const provider = selectProvider();
+      if (!provider.isConfigured()) {
+        throw new AppError(503, "ai_not_configured", `AI provider '${provider.name}' is not configured.`);
+      }
+      const budget = await reserveDailyAiBudget(cl, provider.name, c.env?.AI_DAILY_REQUEST_LIMIT ?? 1000, { requests: 1, embeddings: 1 });
+      if (budget.requestsUsed > budget.dailyLimit) {
+        throw new AppError(429, "ai_quota_exceeded", "Daily free-tier AI quota reached.");
+      }
       const alerts = (await cl.query(
         `select a.id, a.rule_id, a.title, a.severity, a.actor_id, dm.evidence_event_ids
          from incidents.incident_alerts ia join incidents.alerts a on a.id=ia.alert_id
@@ -138,16 +207,17 @@ export function registerIntelligenceRoutes(app: FastifyInstance, c: Ctx, scoped:
       const events = evIds.length
         ? (await cl.query("select id, event_type, outcome, occurred_at::text, actor_id from telemetry.security_events where organisation_id=$1 and id = any($2::uuid[])", [p.orgId, evIds])).rows
         : [];
-      const provider = selectProvider();
       let knowledge: { id: string; title: string; content: string }[] = [];
       try {
         const vec = await provider.embed(b.data.question);
-        knowledge = (await hybridSearch(cl, p.orgId, b.data.question, vec, 3)).map((k) => ({ id: k.id, title: k.title, content: k.content }));
+        knowledge = (await hybridSearch(cl, p.orgId, b.data.question, vec, 3, { provider: provider.name, model: provider.embedModel })).map((k) => ({ id: k.id, title: k.title, content: k.content }));
       } catch { /* ignore if embed unavailable */ }
       try {
         return await provider.answerCopilot(b.data.question, { incident: inc, alerts, events, knowledge });
       } catch (e) {
-        if (e instanceof AiUnavailableError) throw new AppError(503, "ai_unavailable", "Local AI model is currently unavailable");
+        if (e instanceof AiUnavailableError) {
+          throw new AppError(e.code === "ai_quota_exceeded" ? 429 : 503, e.code, e.message);
+        }
         throw e;
       }
     }) });

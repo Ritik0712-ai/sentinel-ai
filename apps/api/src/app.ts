@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import type { Auth } from "./auth/auth.js";
 import type { Mailer } from "./auth/mailer.js";
+import type { Env } from "@sentinel/config";
 import type pg from "pg";
 import { AppError } from "./errors.js";
 import { mountAuth } from "./auth/plugin.js";
@@ -9,7 +10,16 @@ import type { SecurityPolicy } from "./org/security.js";
 
 export interface Deps {
   dbPing: () => Promise<boolean>;
-  identity?: { pool: pg.Pool; auth: Auth; mailer: Mailer; baseUrl: string; policy?: SecurityPolicy };
+  identity?: {
+    pool: pg.Pool;
+    auth: Auth;
+    mailer: Mailer;
+    baseUrl: string;
+    env?: Env;
+    onWorkQueued?: () => void;
+    getWorkerStatus?: () => { enabled: boolean; state: string; processedTotal: number };
+    policy?: SecurityPolicy;
+  };
 }
 
 export function buildApp(deps: Deps) {
@@ -35,7 +45,18 @@ export function buildApp(deps: Deps) {
   app.route({ method: "GET", url: "/healthz", config: { access: "public" }, handler: async () => ({ status: "ok" }) });
   app.route({ method: "GET", url: "/readyz", config: { access: "public" }, handler: async (_req, reply) => {
     const db = await deps.dbPing();
-    return reply.code(db ? 200 : 503).send({ status: db ? "ready" : "unavailable", db });
+    const env = deps.identity?.env;
+    const worker = deps.identity?.getWorkerStatus?.();
+    return reply.code(db ? 200 : 503).send({
+      status: db ? "ready" : "unavailable",
+      db,
+      profile: env?.APP_ENV ?? "development",
+      ai_provider: env?.AI_PROVIDER ?? "ollama",
+      mail_provider: deps.identity?.mailer.provider ?? "smtp",
+      mail_configured: deps.identity?.mailer.isConfigured() ?? false,
+      embedded_worker: worker ?? { enabled: false, state: "external" },
+      response_execution_enabled: env?.RESPONSE_EXECUTION_ENABLED ?? true,
+    });
   } });
 
   if (deps.identity) {

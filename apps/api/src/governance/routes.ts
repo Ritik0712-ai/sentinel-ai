@@ -221,6 +221,14 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       const freeze = await cl.query("select 1 from governance.automation_freezes where organisation_id=$1 and active=true limit 1", [p.orgId]);
       if (freeze.rowCount) throw new AppError(409, "automation_frozen", "Automation freeze is active");
 
+      if (c.env && !c.env.RESPONSE_EXECUTION_ENABLED) {
+        throw new AppError(
+          409,
+          "response_execution_disabled_hosted",
+          "Consequential response execution is disabled on the restricted hosted beta because isolated target-adapter execution is local-only.",
+        );
+      }
+
       const pr = await cl.query("select * from governance.response_proposals where organisation_id=$1 and id=$2 for update", [p.orgId, id.data]);
       const prop = pr.rows[0];
       if (!prop) throw notFound();

@@ -45,6 +45,13 @@ export interface RetrievalAccess {
   canReadReports: boolean;
 }
 
+export interface MessageAccessScope {
+  source_app_ids: string[];
+  used_audit: boolean;
+  used_reports: boolean;
+  enforced: boolean;
+}
+
 export interface RetrievedWorkspaceEvidence {
   promptContext: string;
   registryByRef: Map<string, CitationItem>;
@@ -52,6 +59,7 @@ export interface RetrievedWorkspaceEvidence {
   primaryIncidentId?: string;
   compromisedActor?: string;
   hasEvidence: boolean;
+  accessScope: MessageAccessScope;
 }
 
 function appAllowed(allowed: "all" | string[], appId: string | null | undefined): boolean {
@@ -122,7 +130,13 @@ export async function retrieveCopilotEvidence(
 
   if (scopedAppIds.length === 0) {
     lines.push("Authorised applications in scope: 0 (no applications registered or granted to your role).");
-    return { promptContext: lines.join("\n"), registryByRef, registryById, hasEvidence: false };
+    return {
+      promptContext: lines.join("\n"),
+      registryByRef,
+      registryById,
+      hasEvidence: false,
+      accessScope: { source_app_ids: [], used_audit: false, used_reports: false, enforced: true },
+    };
   }
 
   // 1. Applications & Environments
@@ -246,10 +260,13 @@ export async function retrieveCopilotEvidence(
     lines.push(`[${ref}] Integration "${it.name}" — ${snippet}`);
   });
 
-  // 7. Approved Knowledge & Playbooks (Hybrid pgvector + FTS)
+  // 7. Approved Knowledge & Playbooks (Hybrid pgvector + FTS with strict embedding-space matching)
   try {
     const vec = await provider.embed(question);
-    const chunks = await hybridSearch(c, orgId, question, vec, 4);
+    const chunks = await hybridSearch(c, orgId, question, vec, 4, {
+      provider: provider.name,
+      model: provider.embedModel,
+    });
     chunks.forEach((ch, idx) => {
       const ref = `DOC-${idx + 1}`;
       const snippet = ch.content.slice(0, 220);
@@ -286,10 +303,12 @@ export async function retrieveCopilotEvidence(
   });
 
   // 9. Audit Records (only when caller holds audit.read)
+  let usedAudit = false;
   if (canReadAudit) {
     const auds = (await c.query<{ id: string; seq: string; action: string; result: string; created_at: string }>(
       "select id, seq::text, action, result, created_at::text from core.audit_records where organisation_id=$1 order by seq desc limit 5",
       [orgId])).rows;
+    if (auds.length > 0) usedAudit = true;
     auds.forEach((au, idx) => {
       const ref = `AUD-${idx + 1}`;
       const snippet = `#${au.seq} ${au.action} -> ${au.result} at ${au.created_at.slice(0, 19)}Z`;
@@ -299,10 +318,12 @@ export async function retrieveCopilotEvidence(
   }
 
   // 10. Security Reports (only when caller holds report.export)
+  let usedReports = false;
   if (canReadReports) {
     const reps = (await c.query<{ id: string; kind: string; status: string; created_at: string }>(
       "select id, kind, status, created_at::text from operations.reports where organisation_id=$1 and expires_at > now() order by created_at desc limit 4",
       [orgId])).rows;
+    if (reps.length > 0) usedReports = true;
     reps.forEach((rp, idx) => {
       const ref = `REP-${idx + 1}`;
       const snippet = `Report kind: ${rp.kind}, status: ${rp.status}, created: ${rp.created_at.slice(0, 19)}Z`;
@@ -322,6 +343,12 @@ export async function retrieveCopilotEvidence(
     primaryIncidentId,
     compromisedActor,
     hasEvidence,
+    accessScope: {
+      source_app_ids: [...new Set(scopedAppIds)],
+      used_audit: usedAudit,
+      used_reports: usedReports,
+      enforced: true,
+    },
   };
 }
 
@@ -463,4 +490,84 @@ export function filterAuthorisedCitations(citations: unknown, access: RetrievalA
     if (c.appId && !appAllowed(access.allowedAppIds, c.appId)) return false;
     return true;
   });
+}
+
+export const RESTRICTED_HISTORICAL_CONTENT =
+  "[Historical response withheld: your application or capability permissions have changed since this turn was generated. Send a new question or regenerate to query within your current authorised scope.]";
+
+/**
+ * Fail-closed authorisation check on a stored assistant turn (checks both full prompt-evidence access_scope
+ * AND every stored citation, so revoking an app grant or role capability withholds the entire narrative,
+ * not merely citation pills).
+ */
+export function isStoredTurnAuthorised(
+  turn: { role: string; citations?: unknown; access_scope?: unknown },
+  access: RetrievalAccess,
+): boolean {
+  if (turn.role !== "assistant") return true;
+
+  const scope = turn.access_scope as Partial<MessageAccessScope> | null | undefined;
+  if (scope && typeof scope === "object" && scope.enforced === true) {
+    if (scope.used_audit && !access.canReadAudit) return false;
+    if (scope.used_reports && !access.canReadReports) return false;
+    if (Array.isArray(scope.source_app_ids)) {
+      for (const appId of scope.source_app_ids) {
+        if (!appAllowed(access.allowedAppIds, appId)) return false;
+      }
+    }
+  } else if (access.allowedAppIds !== "all") {
+    // Legacy turn without access_scope: fail closed if any citation lacked authorisation or if no scope fingerprint exists for a grant-restricted caller with non-matching citations.
+    const cites = Array.isArray(turn.citations) ? (turn.citations as CitationItem[]) : [];
+    if (cites.length === 0) return false;
+  }
+
+  const rawCites = Array.isArray(turn.citations) ? (turn.citations as CitationItem[]) : [];
+  for (const c of rawCites) {
+    if (!c || typeof c !== "object") continue;
+    if (c.kind === "audit" && !access.canReadAudit) return false;
+    if (c.kind === "report" && !access.canReadReports) return false;
+    if (c.appId && !appAllowed(access.allowedAppIds, c.appId)) return false;
+  }
+  return true;
+}
+
+/** Redacts a stored Copilot message row if the caller's permissions have shrunk since it was generated. */
+export function sanitizeStoredCopilotMessage<T extends {
+  role: string;
+  content: string;
+  citations?: unknown;
+  follow_ups?: unknown;
+  recommended_actions?: unknown;
+  access_scope?: unknown;
+}>(msg: T, access: RetrievalAccess): Omit<T, "access_scope"> & { restricted?: boolean } {
+  const { access_scope: _omit, ...rest } = msg;
+  if (!isStoredTurnAuthorised(msg, access)) {
+    return {
+      ...rest,
+      content: RESTRICTED_HISTORICAL_CONTENT,
+      citations: [],
+      follow_ups: [],
+      recommended_actions: [],
+      restricted: true,
+    };
+  }
+  return {
+    ...rest,
+    citations: filterAuthorisedCitations(msg.citations, access),
+  };
+}
+
+/** Excludes any historical assistant turns (and tainted context) whose evidence scope is no longer authorised. */
+export function filterAuthorisedChatHistory(
+  rows: Array<{ role: "user" | "assistant"; content: string; citations?: unknown; access_scope?: unknown }>,
+  access: RetrievalAccess,
+): Array<{ role: "user" | "assistant"; content: string }> {
+  const out: Array<{ role: "user" | "assistant"; content: string }> = [];
+  for (const r of rows) {
+    if (r.role === "assistant" && !isStoredTurnAuthorised(r, access)) {
+      continue;
+    }
+    out.push({ role: r.role, content: r.content });
+  }
+  return out;
 }

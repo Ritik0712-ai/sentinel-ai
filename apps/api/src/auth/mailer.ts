@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import tls from "node:tls";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import type pg from "pg";
-import { assertSmtpCredentials, type Env } from "@sentinel/config";
+import { assertGmailApiCredentials, assertSmtpCredentials, type Env } from "@sentinel/config";
 import {
   renderEmailTemplate,
   escapeHtml,
@@ -12,6 +13,8 @@ import {
 
 export type MailErrorCode =
   | "smtp_not_configured"
+  | "gmail_api_not_configured"
+  | "oauth_token_expired"
   | "smtp_auth_failed"
   | "smtp_tls_failed"
   | "smtp_connection_failed"
@@ -41,7 +44,7 @@ export interface SendMailOptions {
 }
 
 export interface Mailer {
-  readonly provider: "smtp" | "mailpit";
+  readonly provider: "smtp" | "gmail_api" | "mailpit";
   isConfigured(): boolean;
   assertReady(): void;
   send(to: string, subject: string, text: string, html?: string): Promise<void>;
@@ -55,11 +58,10 @@ export interface Mailer {
   flushQueued(limit?: number): Promise<number>;
 }
 
-const RESERVED_TEST_DOMAIN_RE =
-  /(^|\.)(local|test|invalid|example)$/i;
+const RESERVED_TEST_DOMAIN_RE = /(^|\.)(local|test|invalid|example)$/i;
 const RESERVED_EXACT_DOMAINS = new Set(["localhost", "example.com", "example.org", "example.net"]);
 
-/** Detects RFC 2606 / synthetic local domains that must never be sent to external Gmail SMTP. */
+/** Detects RFC 2606 / synthetic local domains that must never be sent to external Gmail SMTP or Gmail REST API. */
 export function isNonRoutableAddress(email: string): boolean {
   const domain = email.trim().toLowerCase().split("@")[1] ?? "";
   if (!domain) return true;
@@ -67,12 +69,61 @@ export function isNonRoutableAddress(email: string): boolean {
   return RESERVED_TEST_DOMAIN_RE.test(domain);
 }
 
-/** Classifies Nodemailer / network errors without EVER leaking credentials, usernames, or internal banners. */
+/** Strips CRLF characters from MIME headers to prevent header injection. */
+function cleanHeader(v: string): string {
+  return v.replace(/[\r\n]+/g, " ").trim();
+}
+
+function wrapBase64(b64: string): string {
+  return b64.match(/.{1,76}/g)?.join("\r\n") ?? b64;
+}
+
+/** Builds an RFC 2822 multipart/alternative (plain text + HTML) message encoded as RFC 4648 base64url for Gmail API. */
+export function buildGmailRawMessage(opts: {
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}): string {
+  const boundary = `sentinel_alt_${randomBytes(12).toString("hex")}`;
+  const encodedSubject = `=?UTF-8?B?${Buffer.from(cleanHeader(opts.subject), "utf8").toString("base64")}?=`;
+  const textB64 = wrapBase64(Buffer.from(opts.text, "utf8").toString("base64"));
+  const htmlB64 = wrapBase64(Buffer.from(opts.html, "utf8").toString("base64"));
+
+  const mime = [
+    `From: ${cleanHeader(opts.from)}`,
+    `To: ${cleanHeader(opts.to)}`,
+    `Subject: ${encodedSubject}`,
+    `Date: ${new Date().toUTCString()}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    textB64,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    htmlB64,
+    "",
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+
+  return Buffer.from(mime, "utf8").toString("base64url");
+}
+
+/** Classifies Nodemailer / Gmail API / network errors without EVER leaking credentials, tokens, or verification links. */
 export function classifyMailError(err: unknown): MailDeliveryError {
   if (err instanceof MailDeliveryError) return err;
-  const e = err as { code?: string; responseCode?: number; command?: string; message?: string } | undefined;
+  const e = err as { code?: string; responseCode?: number; status?: number; message?: string } | undefined;
   const code = String(e?.code ?? "").toUpperCase();
-  const resp = Number(e?.responseCode ?? 0);
+  const resp = Number(e?.responseCode ?? e?.status ?? 0);
   const msg = String(e?.message ?? "");
 
   if (code === "EAUTH" || resp === 535 || resp === 534) {
@@ -98,7 +149,7 @@ export function classifyMailError(err: unknown): MailDeliveryError {
   ) {
     return new MailDeliveryError(
       "smtp_connection_failed",
-      "Email delivery failed: unable to reach the configured SMTP server.",
+      "Email delivery failed: unable to reach the configured mail service.",
     );
   }
   if (code === "EENVELOPE" || (resp >= 550 && resp < 560)) {
@@ -113,13 +164,16 @@ export function classifyMailError(err: unknown): MailDeliveryError {
   );
 }
 
-function isTransientSmtpError(err: unknown): boolean {
-  const e = err as { code?: string; responseCode?: number } | undefined;
+function isTransientMailError(err: unknown): boolean {
+  if (err instanceof MailDeliveryError) {
+    return err.code === "smtp_connection_failed";
+  }
+  const e = err as { code?: string; responseCode?: number; status?: number } | undefined;
   const code = String(e?.code ?? "").toUpperCase();
-  const resp = Number(e?.responseCode ?? 0);
-  if (code === "EAUTH" || resp === 535 || resp === 534) return false;
-  if (code === "EENVELOPE" || (resp >= 500 && resp < 560)) return false;
-  if (resp === 421 || resp === 450 || resp === 451 || resp === 452) return true;
+  const resp = Number(e?.responseCode ?? e?.status ?? 0);
+  if (code === "EAUTH" || resp === 535 || resp === 534 || resp === 400 || resp === 401 || resp === 403) return false;
+  if (code === "EENVELOPE" || (resp >= 500 && resp < 560 && resp !== 502 && resp !== 503 && resp !== 504)) return false;
+  if (resp === 421 || resp === 450 || resp === 451 || resp === 452 || resp === 502 || resp === 503 || resp === 504) return true;
   return ["ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "ESOCKET", "ECONNECTION"].includes(code);
 }
 
@@ -129,23 +183,45 @@ export interface SmtpMailerExtraOptions {
   transportOverride?: Pick<Transporter, "sendMail">;
   /** Force quota/rate-limit checks even when MAIL_PROVIDER=mailpit (used in quota unit/int tests). */
   enforceLimits?: boolean;
+  /** Custom fetch override for Gmail REST API unit tests. */
+  fetchImpl?: typeof fetch;
 }
 
 export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer {
   let cachedTransport: Pick<Transporter, "sendMail"> | null = extra.transportOverride ?? null;
+  let cachedOauthToken: { accessToken: string; expiresAtMs: number } | null = null;
+  const httpFetch = extra.fetchImpl ?? globalThis.fetch;
 
-  // In-memory sliding window guard (supplements PostgreSQL ledger or acts standalone in unit tests).
   const memSentTimestamps: number[] = [];
   const memRecipientTimestamps = new Map<string, number[]>();
   const memDedupe = new Set<string>();
 
+  const isExternalProvider = env.MAIL_PROVIDER === "smtp" || env.MAIL_PROVIDER === "gmail_api";
+
   function isConfigured(): boolean {
     if (env.MAIL_PROVIDER === "mailpit") return true;
+    if (env.MAIL_PROVIDER === "gmail_api") {
+      return Boolean(
+        env.GMAIL_OAUTH_CLIENT_ID &&
+          env.GMAIL_OAUTH_CLIENT_SECRET &&
+          env.GMAIL_OAUTH_REFRESH_TOKEN &&
+          env.GMAIL_SENDER_EMAIL,
+      );
+    }
     return Boolean(env.SMTP_SECURE && env.SMTP_USER && env.SMTP_PASS);
   }
 
   function assertReady(): void {
     if (env.MAIL_PROVIDER === "mailpit") return;
+    if (env.MAIL_PROVIDER === "gmail_api") {
+      if (!isConfigured()) {
+        throw new MailDeliveryError(
+          "gmail_api_not_configured",
+          "Hosted email delivery (Gmail REST API) is not configured yet. Configure GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET, GMAIL_OAUTH_REFRESH_TOKEN, and GMAIL_SENDER_EMAIL.",
+        );
+      }
+      return;
+    }
     if (!env.SMTP_SECURE) {
       throw new MailDeliveryError(
         "smtp_tls_failed",
@@ -172,7 +248,6 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
       return cachedTransport;
     }
 
-    // Strict Gmail / Authenticated SMTP over SSL/TLS (port 465): never falls back to Mailpit, never disables cert checks.
     assertReady();
     const { user, pass } = assertSmtpCredentials(env);
     cachedTransport = nodemailer.createTransport({
@@ -193,7 +268,105 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
     return cachedTransport;
   }
 
-  const shouldEnforceLimits = extra.enforceLimits ?? env.MAIL_PROVIDER === "smtp";
+  async function getGmailAccessToken(forceRefresh = false): Promise<string> {
+    if (!forceRefresh && cachedOauthToken && cachedOauthToken.expiresAtMs > Date.now() + 30_000) {
+      return cachedOauthToken.accessToken;
+    }
+    const creds = assertGmailApiCredentials(env);
+    const form = new URLSearchParams({
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      refresh_token: creds.refreshToken,
+      grant_type: "refresh_token",
+    });
+
+    let res: Response;
+    try {
+      res = await httpFetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+        signal: AbortSignal.timeout(12_000),
+      });
+    } catch {
+      throw new MailDeliveryError("smtp_connection_failed", "Email delivery failed: unable to reach Google OAuth token endpoint.");
+    }
+
+    if (!res.ok) {
+      cachedOauthToken = null;
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+      if (errJson.error === "invalid_grant" || res.status === 400 || res.status === 401) {
+        throw new MailDeliveryError(
+          "oauth_token_expired",
+          "Email delivery failed: Gmail OAuth refresh token expired or was revoked. Re-authorise the sender account.",
+        );
+      }
+      throw new MailDeliveryError("email_delivery_failed", "Email delivery failed: unable to refresh Gmail API access token.");
+    }
+
+    const tok = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!tok.access_token) {
+      throw new MailDeliveryError("email_delivery_failed", "Email delivery failed: Google OAuth did not return an access token.");
+    }
+    cachedOauthToken = {
+      accessToken: tok.access_token,
+      expiresAtMs: Date.now() + Math.max(60, (tok.expires_in ?? 3500) - 60) * 1000,
+    };
+    return cachedOauthToken.accessToken;
+  }
+
+  async function sendViaGmailRestApi(to: string, subject: string, text: string, html: string): Promise<void> {
+    const raw = buildGmailRawMessage({
+      from: env.MAIL_FROM,
+      to,
+      subject,
+      text,
+      html,
+    });
+
+    let token = await getGmailAccessToken(false);
+    for (let tryAuth = 0; tryAuth < 2; tryAuth++) {
+      let res: Response;
+      try {
+        res = await httpFetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ raw }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch {
+        throw new MailDeliveryError("smtp_connection_failed", "Email delivery failed: unable to reach Gmail HTTPS API.");
+      }
+
+      if (res.ok) return;
+
+      if (res.status === 401 && tryAuth === 0) {
+        token = await getGmailAccessToken(true);
+        continue;
+      }
+      if (res.status === 429) {
+        throw new MailDeliveryError("email_quota_exceeded", "Gmail API rate or daily quota limit reached. Please retry later.");
+      }
+      if (res.status === 400) {
+        throw new MailDeliveryError("email_rejected", "Email delivery failed: Gmail API rejected the recipient envelope.");
+      }
+      if (res.status === 403) {
+        throw new MailDeliveryError(
+          "oauth_token_expired",
+          "Email delivery failed: Gmail API permission denied (ensure https://www.googleapis.com/auth/gmail.send scope is authorised).",
+        );
+      }
+      if (res.status >= 502 && res.status <= 504) {
+        throw new MailDeliveryError("smtp_connection_failed", "Gmail API temporarily unavailable.");
+      }
+      throw new MailDeliveryError("email_delivery_failed", `Email delivery failed: Gmail API returned HTTP ${res.status}.`);
+    }
+  }
+
+  const shouldEnforceLimits = extra.enforceLimits ?? isExternalProvider;
 
   function checkMemLimits(recipient: string) {
     if (!shouldEnforceLimits) return;
@@ -238,7 +411,7 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
 
       if (shouldEnforceLimits) {
         const daily = await cl.query<{ n: number }>(
-          "select count(*)::int as n from operations.email_deliveries where provider='smtp' and status in ('sent','processing') and created_at >= now() - interval '24 hours'",
+          "select count(*)::int as n from operations.email_deliveries where provider in ('smtp','gmail_api') and status in ('sent','processing') and created_at >= now() - interval '24 hours'",
         );
         if ((daily.rows[0]?.n ?? 0) >= env.EMAIL_DAILY_QUOTA) {
           throw new MailDeliveryError("email_quota_exceeded", "Daily email delivery quota reached. Please try again later.");
@@ -296,24 +469,28 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
   }
 
   async function sendWithBoundedRetry(to: string, subject: string, text: string, html: string): Promise<number> {
-    const transport = getTransport();
     const maxAttempts = 2;
     let attempt = 0;
     let lastErr: unknown;
     while (attempt < maxAttempts) {
       attempt++;
       try {
-        await transport.sendMail({
-          from: env.MAIL_FROM,
-          to,
-          subject,
-          text,
-          html,
-        });
+        if (env.MAIL_PROVIDER === "gmail_api") {
+          await sendViaGmailRestApi(to, subject, text, html);
+        } else {
+          const transport = getTransport();
+          await transport.sendMail({
+            from: env.MAIL_FROM,
+            to,
+            subject,
+            text,
+            html,
+          });
+        }
         return attempt;
       } catch (err) {
         lastErr = err;
-        if (attempt >= maxAttempts || !isTransientSmtpError(err)) {
+        if (attempt >= maxAttempts || !isTransientMailError(err)) {
           throw classifyMailError(err);
         }
         await new Promise((r) => setTimeout(r, 350 * attempt));
@@ -331,7 +508,7 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
       category === "password_reset" ||
       category === "workspace_invitation";
 
-    if (env.MAIL_PROVIDER === "smtp") {
+    if (isExternalProvider) {
       assertReady();
       if (isNonRoutableAddress(recipient)) {
         if (!isInteractive) {
@@ -339,7 +516,7 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
         }
         throw new MailDeliveryError(
           "email_rejected",
-          "Cannot deliver real SMTP email to a reserved local or synthetic test domain.",
+          "Cannot deliver real external email to a reserved local or synthetic test domain.",
         );
       }
     }
@@ -437,13 +614,13 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
         processed++;
 
         const recipient = row.recipient_email.trim().toLowerCase();
-        if (env.MAIL_PROVIDER === "smtp" && isNonRoutableAddress(recipient)) {
+        if (isExternalProvider && isNonRoutableAddress(recipient)) {
           await finalizeDbDelivery(row.id, row.organisation_id ?? undefined, "skipped", row.attempt, "non_routable_recipient");
           continue;
         }
 
         try {
-          if (env.MAIL_PROVIDER === "smtp") assertReady();
+          if (isExternalProvider) assertReady();
           checkMemLimits(recipient);
           const p = row.template_payload ?? {};
           let tplInput: EmailTemplateInput;
@@ -491,6 +668,8 @@ export function smtpMailer(env: Env, extra: SmtpMailerExtraOptions = {}): Mailer
             row.attempt >= row.max_attempts ||
             safeErr.code === "smtp_auth_failed" ||
             safeErr.code === "smtp_not_configured" ||
+            safeErr.code === "gmail_api_not_configured" ||
+            safeErr.code === "oauth_token_expired" ||
             safeErr.code === "email_rejected";
           if (exhausted) {
             await finalizeDbDelivery(row.id, row.organisation_id ?? undefined, "failed", row.attempt, safeErr.code);

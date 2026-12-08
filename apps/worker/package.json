@@ -3,6 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "main": "./dist/processor.js",
+  "types": "./dist/processor.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/processor.d.ts",
+      "default": "./dist/processor.js"
+    }
+  },
   "scripts": {
     "dev": "tsx watch src/worker.ts",
     "build": "tsc -p .",

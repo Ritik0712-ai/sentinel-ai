@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { getDatabaseSizeMb } from "@sentinel/database";
 import { AppError, notFound } from "../errors.js";
 import { withTenant } from "../db.js";
 import * as apps from "../org/apps.js";
@@ -87,13 +88,29 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
     }) });
 
   // Machine ingress (bearer key scoped to integration/environment)
+  let cachedStorageCheck: { mb: number | null; checkedAt: number } = { mb: null, checkedAt: 0 };
+
   app.route({ method: "POST", url: "/api/v1/ingest/events", config: { access: "machine_ingest" }, handler: async (req, reply) => {
     const p = await requireIngestPrincipal(c, req);
     const parsed = ingestBatchSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new AppError(400, "invalid_events", "Event validation failed", parsed.error.issues.map((i) => ({ field: i.path.join("."), reason: i.message })));
     }
+    const hardLimitMb = c.env?.DB_STORAGE_HARD_LIMIT_MB ?? 450;
+    if (Date.now() - cachedStorageCheck.checkedAt > 60_000) {
+      cachedStorageCheck = { mb: await getDatabaseSizeMb(c.pool), checkedAt: Date.now() };
+    }
+    if (cachedStorageCheck.mb !== null && cachedStorageCheck.mb >= hardLimitMb) {
+      throw new AppError(
+        507,
+        "storage_quota_reached",
+        `Database storage safety ceiling (${hardLimitMb} MB) reached; event ingestion paused to protect free-tier capacity.`,
+      );
+    }
     const res = await svc.ingestEvents(c.pool, p, parsed.data.events, req.id);
+    if (res.body.accepted > 0) {
+      c.onWorkQueued?.();
+    }
     return reply.code(res.statusCode).send(res.body);
   } });
 
