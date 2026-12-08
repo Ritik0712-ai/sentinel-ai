@@ -238,7 +238,6 @@ describe("Sentinel AI mailer & branded templates", () => {
 
     const env = loadEnv({
       APP_ENV: "hosted_beta",
-      DATABASE_URL: "postgres://neondb_owner:p@ep-1.aws.neon.tech/neondb?sslmode=require",
       APP_DATABASE_URL: "postgres://sentinel_app:p@ep-1-pooler.aws.neon.tech/neondb?sslmode=require",
       AUTH_SECRET: "z".repeat(32),
       PUBLIC_BASE_URL: "https://sentinel-ai-beta.vercel.app",

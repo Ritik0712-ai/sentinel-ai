@@ -26,21 +26,20 @@ This runbook documents the verified zero-cost hosted beta architecture, free-tie
 ### Step A — Provision Isolated Neon Free Database (`sentinel-ai-beta`)
 Do **not** reuse Voxora's Neon database. Choose either automated API-key provisioning or Console UI:
 
-1. **Automated (Recommended — 1 command):**
-   Create a personal API key at https://console.neon.tech/app/settings/api-keys and run locally:
+1. **Automated (Recommended):**
+   Put your **personal** Neon API key in the git-ignored `.env.neon.local` (`NEON_API_KEY=napi_...`, mode 0600), then run the read-only check first:
    ```bash
-   NEON_API_KEY="napi_..." node scripts/provision-neon.mjs
+   node --env-file=.env.neon.local scripts/provision-neon.mjs --dry-run   # changes nothing
+   node --env-file=.env.neon.local scripts/provision-neon.mjs             # provision
    ```
-   This automatically creates project `sentinel-ai-beta` (`pg 17`, `aws-ap-southeast-1`), creates control-plane roles `sentinel_app` and `sentinel_response` with unique passwords, enforces `NOSUPERUSER NOBYPASSRLS`, applies migrations `0001`..`0017`, and verifies transaction-scoped `SET LOCAL` RLS over Neon's `-pooler` endpoint.
-2. **Manual Console Alternative:**
-   - At https://console.neon.tech, create project `sentinel-ai-beta` (PostgreSQL 17, AWS Singapore `ap-southeast-1`).
-   - In **Roles & Databases**, create role `sentinel_app` (and `sentinel_response`) **before** running migrations so Neon's SNI/PgBouncer proxy registers their passwords.
-   - Run:
-     ```bash
-     NEON_OWNER_DATABASE_URL="postgresql://neondb_owner:...@ep-xxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require" \
-     NEON_APP_DATABASE_URL="postgresql://sentinel_app:...@ep-xxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require" \
-     node scripts/provision-neon.mjs
-     ```
+   Safety guarantees (enforced in code and unit-tested in `scripts/lib/neon-safety.test.mjs`):
+   - Aborts unless the selected Neon organisation is verifiably on a **Free** plan (set `NEON_ORG_ID` if you have several).
+   - Neon API access is **read-only except one `POST /projects`** creating the new `sentinel-ai-beta` project; no PATCH/PUT/DELETE exists, so Voxora's project, database and roles can never be touched.
+   - `sentinel_app` / `sentinel_response` are created with **plain SQL** (not the Neon API, which grants `neon_superuser`), with strong random passwords generated before migrations, then verified from the catalog: no admin attributes, no role memberships, own no objects, cannot `CREATE ROLE`/`CREATE DATABASE`.
+   - Refuses to migrate a non-empty, non-Sentinel database.
+   - **No secret is printed.** Runtime URLs go to `.secrets/neon-runtime.env` and the migration-owner URL to `.secrets/neon-owner-migration.env` (both mode 0600 in a 0700, git-ignored directory; never overwritten).
+   - Set only `APP_DATABASE_URL` (from `.secrets/neon-runtime.env`) on Render. The hosted API **rejects** `DATABASE_URL`, so owner credentials are never present at runtime.
+2. **Resume:** if a step fails after the project is created, re-run the same command; it reuses the saved owner file and makes no further Neon API writes.
 
 ### Step B — Cloudflare Workers AI Credentials (₹0, No Card Required)
 1. Sign in at https://dash.cloudflare.com -> **AI** -> **Workers AI** (copy your **Account ID** -> `CF_ACCOUNT_ID`).
@@ -97,8 +96,7 @@ Render Free blocks outbound SMTP ports (`25`/`465`/`587`), so hosted Sentinel AI
 | `PUBLIC_BASE_URL` | `https://<your-vercel-app>.vercel.app` |
 | `TRUSTED_PROXY` | `true` |
 | `AUTH_SECRET` | Fresh `openssl rand -hex 32` (never reuse local dev secret) |
-| `DATABASE_URL` | Neon `neondb_owner` direct URL (`?sslmode=require`) |
-| `APP_DATABASE_URL` | Neon `sentinel_app` **pooled** (`-pooler`) URL (`?sslmode=require`) |
+| `APP_DATABASE_URL` | Neon `sentinel_app` **pooled** (`-pooler`) URL from `.secrets/neon-runtime.env` (`?sslmode=require`). **Do not set `DATABASE_URL`** (rejected in hosted_beta). |
 | `DB_POOL_MAX` | `5` |
 | `DB_STORAGE_WARN_MB` | `250` |
 | `DB_STORAGE_HARD_LIMIT_MB` | `450` |

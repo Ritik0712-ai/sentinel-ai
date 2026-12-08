@@ -4,6 +4,7 @@ import { executeResponseJob, type DemoAdapter } from "./executor.js";
 
 const env = loadEnv();
 const dbUrl = env.RESPONSE_DATABASE_URL ?? (() => {
+  if (!env.DATABASE_URL) throw new Error("RESPONSE_DATABASE_URL is required when DATABASE_URL is not set");
   const u = new URL(env.DATABASE_URL);
   u.username = "sentinel_response";
   u.password = "sentinel_response_dev_only";

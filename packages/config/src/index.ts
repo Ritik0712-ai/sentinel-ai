@@ -28,8 +28,9 @@ const optInt = (min: number, max: number) =>
 
 const rawSchema = z.object({
   APP_ENV: z.enum(["development", "test", "hosted_beta"]).default("development"),
-  DATABASE_URL: z.string().url(),
-  /** Runtime (non-owner, RLS-subject) DB URL. Mandatory & distinct from owner in hosted_beta. */
+  /** Migration-owner DB URL. Required for development/test; FORBIDDEN at runtime in hosted_beta (migrations run out-of-band). */
+  DATABASE_URL: z.string().url().optional(),
+  /** Runtime (non-owner, RLS-subject) DB URL. Mandatory in hosted_beta. */
   APP_DATABASE_URL: z.string().url().optional(),
   /** Restricted response-worker DB URL (sentinel_response role). */
   RESPONSE_DATABASE_URL: z.string().url().optional(),
@@ -157,7 +158,17 @@ const schema = rawSchema
         if (!val.GMAIL_SENDER_EMAIL) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["GMAIL_SENDER_EMAIL"], message: "Missing Gmail sender email" });
       }
     }
+    if (val.APP_ENV !== "hosted_beta" && !val.DATABASE_URL) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["DATABASE_URL"], message: "DATABASE_URL is required outside hosted_beta" });
+    }
     if (val.APP_ENV === "hosted_beta") {
+      if (val.DATABASE_URL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["DATABASE_URL"],
+          message: "hosted_beta runtime must not receive migration-owner DATABASE_URL",
+        });
+      }
       if (!val.PUBLIC_BASE_URL.startsWith("https://")) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["PUBLIC_BASE_URL"], message: "hosted_beta requires HTTPS PUBLIC_BASE_URL" });
       }
@@ -165,13 +176,12 @@ const schema = rawSchema
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["APP_DATABASE_URL"], message: "hosted_beta requires restricted APP_DATABASE_URL" });
       } else {
         try {
-          const ownerUrl = new URL(val.DATABASE_URL);
           const appUrl = new URL(val.APP_DATABASE_URL);
-          if (ownerUrl.username && ownerUrl.username === appUrl.username) {
+          if (appUrl.username !== "sentinel_app") {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               path: ["APP_DATABASE_URL"],
-              message: "APP_DATABASE_URL must use a non-owner restricted role distinct from DATABASE_URL",
+              message: "hosted_beta APP_DATABASE_URL must authenticate as the restricted sentinel_app role",
             });
           }
           const sslMode = appUrl.searchParams.get("sslmode");
@@ -196,6 +206,13 @@ const schema = rawSchema
   });
 
 export type Env = z.infer<typeof schema>;
+
+/** The only DB URL the long-running API/worker may use: restricted APP_DATABASE_URL, else (dev/test only) DATABASE_URL. */
+export function runtimeDatabaseUrl(env: Env): string {
+  const url = env.APP_DATABASE_URL ?? (env.APP_ENV === "hosted_beta" ? undefined : env.DATABASE_URL);
+  if (!url) throw new Error("No runtime database URL configured (APP_DATABASE_URL)");
+  return url;
+}
 
 /** Fail-closed env validation: throws with key names only (never values). */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {

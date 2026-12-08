@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, it, expect } from "vitest";
-import { loadEnv } from "@sentinel/config";
+import { loadEnv, runtimeDatabaseUrl } from "@sentinel/config";
 import { createPool } from "@sentinel/database";
 import { processNextJob } from "../../../worker/src/processor.js";
 import { buildApp } from "../app.js";
@@ -226,7 +226,7 @@ describe("email delivery workflows (8 branded templates, resend, preferences, de
       AUTH_SECRET: "x".repeat(32),
       MAIL_PROVIDER: "smtp",
     });
-    const url = env.APP_DATABASE_URL ?? env.DATABASE_URL;
+    const url = runtimeDatabaseUrl(env);
     const pool = createPool(url);
     const aPool = authPool(url);
     const mailer = smtpMailer(env, { pool });

@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { loadEnv } from "@sentinel/config";
+import { loadEnv, runtimeDatabaseUrl } from "@sentinel/config";
 import { createPool } from "@sentinel/database";
 import { buildApp } from "./app.js";
 import { authPool, createAuth } from "./auth/auth.js";
@@ -31,7 +31,7 @@ export function testEnv() {
 
 export function makeApp(policy?: SecurityPolicy) {
   const env = testEnv();
-  const url = env.APP_DATABASE_URL ?? env.DATABASE_URL;
+  const url = runtimeDatabaseUrl(env);
   const pool = createPool(url);
   const aPool = authPool(url);
   const mailer: Mailer = smtpMailer(env, { pool });

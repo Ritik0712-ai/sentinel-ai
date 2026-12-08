@@ -53,9 +53,9 @@ services:
         value: "50"
       - key: EMAIL_RECIPIENT_HOURLY_LIMIT
         value: "8"
-      # Set these secret / deployment-specific values in the Render Dashboard (never commit real secrets):
-      - key: DATABASE_URL
-        sync: false
+      # Set these secret / deployment-specific values in the Render Dashboard (never commit real secrets).
+      # NOTE: DATABASE_URL (migration owner) must NOT be set on Render; hosted_beta rejects it. Migrations run out-of-band
+      # via scripts/provision-neon.mjs using the owner credential kept in a local 0600 file.
       - key: APP_DATABASE_URL
         sync: false
       - key: AUTH_SECRET

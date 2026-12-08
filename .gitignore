@@ -3,6 +3,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+.secrets/
 _archive/
 dist/
 .next/

@@ -1,9 +1,9 @@
-import { loadEnv } from "@sentinel/config";
+import { loadEnv, runtimeDatabaseUrl } from "@sentinel/config";
 import { createPool } from "@sentinel/database";
 import { processNextJob } from "./processor.js";
 
 const env = loadEnv();
-const pool = createPool(env.APP_DATABASE_URL ?? env.DATABASE_URL);
+const pool = createPool(runtimeDatabaseUrl(env));
 let stopping = false;
 const stop = async () => { stopping = true; await pool.end(); process.exit(0); };
 process.on("SIGTERM", stop); process.on("SIGINT", stop);

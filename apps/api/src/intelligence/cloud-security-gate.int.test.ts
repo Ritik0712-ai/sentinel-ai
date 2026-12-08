@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, it, expect } from "vitest";
-import { loadEnv } from "@sentinel/config";
+import { loadEnv, runtimeDatabaseUrl } from "@sentinel/config";
 import { createPool } from "@sentinel/database";
 import { RESTRICTED_HISTORICAL_CONTENT } from "@sentinel/ai";
 import { buildApp } from "../app.js";
@@ -146,7 +146,7 @@ describe("Cloud Hosted Security Gate (Historical Copilot revocation, embedding i
       SMTP_SECURE: "false",
     });
 
-    const url = envWithOwner.APP_DATABASE_URL ?? envWithOwner.DATABASE_URL;
+    const url = runtimeDatabaseUrl(envWithOwner);
     const pool = createPool(url, { max: 4 });
     const aPool = authPool(url, 3);
     const mailer = smtpMailer(envWithOwner, { pool });

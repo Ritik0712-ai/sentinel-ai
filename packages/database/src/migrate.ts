@@ -5,7 +5,9 @@ import pg from "pg";
 import { loadEnv } from "@sentinel/config";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
-const client = new pg.Client({ connectionString: loadEnv().DATABASE_URL });
+const ownerUrl = loadEnv().DATABASE_URL;
+if (!ownerUrl) throw new Error("DATABASE_URL (migration owner) is required to run migrations");
+const client = new pg.Client({ connectionString: ownerUrl });
 await client.connect();
 try {
   await client.query("create table if not exists public._migrations (name text primary key, applied_at timestamptz not null default now())");

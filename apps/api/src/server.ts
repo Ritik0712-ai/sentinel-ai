@@ -1,4 +1,4 @@
-import { loadEnv } from "@sentinel/config";
+import { loadEnv, runtimeDatabaseUrl } from "@sentinel/config";
 import { createPool, pingDb } from "@sentinel/database";
 import { buildApp } from "./app.js";
 import { authPool, createAuth } from "./auth/auth.js";
@@ -6,7 +6,7 @@ import { smtpMailer } from "./auth/mailer.js";
 import { startEmbeddedWorker, type EmbeddedWorkerHandle } from "./embedded-worker.js";
 
 const env = loadEnv();
-const url = env.APP_DATABASE_URL ?? env.DATABASE_URL;
+const url = runtimeDatabaseUrl(env);
 const pool = createPool(url, { max: env.DB_POOL_MAX });
 const mailer = smtpMailer(env, { pool });
 const aPool = authPool(url, Math.max(2, Math.min(5, env.DB_POOL_MAX)));

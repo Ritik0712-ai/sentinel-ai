@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { loadEnv, assertSmtpCredentials, assertGmailApiCredentials } from "./index.js";
+import { loadEnv, assertSmtpCredentials, assertGmailApiCredentials, runtimeDatabaseUrl } from "./index.js";
 
 const base = { DATABASE_URL: "postgres://u:p@h/db", AUTH_SECRET: "x".repeat(32) };
 
 describe("loadEnv", () => {
   it("rejects missing DATABASE_URL without leaking values", () => {
-    expect(() => loadEnv({})).toThrow(/DATABASE_URL/);
+    expect(() => loadEnv({ AUTH_SECRET: "x".repeat(32) })).toThrow(/DATABASE_URL/);
   });
 
   it("defaults local development to authenticated Gmail SMTP over TLS 465 and Ollama", () => {
@@ -45,7 +45,6 @@ describe("loadEnv", () => {
     const hosted = loadEnv({
       APP_ENV: "hosted_beta",
       PORT: "10000",
-      DATABASE_URL: "postgres://neondb_owner:ownerpass@ep-cool.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
       APP_DATABASE_URL: "postgres://sentinel_app:apppass@ep-cool-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
       AUTH_SECRET: "y".repeat(32),
       PUBLIC_BASE_URL: "https://sentinel-ai-beta.vercel.app",
@@ -67,22 +66,38 @@ describe("loadEnv", () => {
     expect(hosted.EMBEDDED_WORKER_ENABLED).toBe(true);
     expect(assertGmailApiCredentials(hosted).senderEmail).toBe("sentinelai.notification@gmail.com");
 
-    // Rejects owner role reused as APP_DATABASE_URL in hosted_beta
+    // Runtime never needs the migration-owner credential: resolves to the restricted URL only
+    expect(hosted.DATABASE_URL).toBeUndefined();
+    expect(runtimeDatabaseUrl(hosted)).toContain("sentinel_app:");
+
+    // Rejects owner role used as APP_DATABASE_URL in hosted_beta
     expect(() =>
       loadEnv({
         APP_ENV: "hosted_beta",
-        DATABASE_URL: "postgres://neondb_owner:ownerpass@ep-cool.aws.neon.tech/neondb?sslmode=require",
-        APP_DATABASE_URL: "postgres://neondb_owner:ownerpass@ep-cool.aws.neon.tech/neondb?sslmode=require",
+        APP_DATABASE_URL: "postgres://neondb_owner:ownerpass@ep-cool-pooler.aws.neon.tech/neondb?sslmode=require",
         AUTH_SECRET: "y".repeat(32),
         PUBLIC_BASE_URL: "https://sentinel-ai-beta.vercel.app",
       }),
     ).toThrow(/APP_DATABASE_URL/);
 
-    // Rejects unencrypted sslmode or non-HTTPS PUBLIC_BASE_URL or mailpit/deterministic in hosted_beta
+    // Rejects a migration-owner DATABASE_URL being supplied to the hosted runtime at all
     expect(() =>
       loadEnv({
         APP_ENV: "hosted_beta",
         DATABASE_URL: "postgres://neondb_owner:ownerpass@ep-cool.aws.neon.tech/neondb?sslmode=require",
+        APP_DATABASE_URL: "postgres://sentinel_app:apppass@ep-cool-pooler.aws.neon.tech/neondb?sslmode=require",
+        AUTH_SECRET: "y".repeat(32),
+        PUBLIC_BASE_URL: "https://sentinel-ai-beta.vercel.app",
+      }),
+    ).toThrow(/DATABASE_URL/);
+
+    // Local development still requires the owner URL
+    expect(() => loadEnv({ AUTH_SECRET: "y".repeat(32) })).toThrow(/DATABASE_URL/);
+
+    // Rejects unencrypted sslmode or non-HTTPS PUBLIC_BASE_URL or mailpit/deterministic in hosted_beta
+    expect(() =>
+      loadEnv({
+        APP_ENV: "hosted_beta",
         APP_DATABASE_URL: "postgres://sentinel_app:apppass@ep-cool.aws.neon.tech/neondb",
         AUTH_SECRET: "y".repeat(32),
         PUBLIC_BASE_URL: "http://sentinel-ai-beta.vercel.app",
