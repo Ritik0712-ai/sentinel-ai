@@ -113,6 +113,20 @@ export async function processNextJob(
         await fail.query(
           "update telemetry.event_receipts set status='failed' where organisation_id=$1 and id=$2",
           [job.organisation_id, job.payload.receipt_id]);
+        const evInt = (
+          await fail.query<{ integration_id: string }>(
+            "select integration_id from telemetry.security_events where organisation_id=$1 and id=$2",
+            [job.organisation_id, job.payload.event_id],
+          )
+        ).rows[0];
+        if (evInt) {
+          await transitionIntegrationHealthAndAlert(fail, {
+            orgId: job.organisation_id,
+            integrationId: evInt.integration_id,
+            nextState: "degraded",
+            detail: "An ingested telemetry event entered dead-letter processing state after bounded retries.",
+          });
+        }
       }
       await fail.query("commit");
     } finally {
@@ -120,6 +134,98 @@ export async function processNextJob(
     }
   } finally {
     exec.release();
+  }
+  return true;
+}
+
+export async function transitionIntegrationHealthAndAlert(
+  c: pg.PoolClient,
+  opts: { orgId: string; integrationId: string; nextState: "degraded" | "stale"; detail: string },
+): Promise<boolean> {
+  await c.query("select set_config('app.mail_dispatch','1',true)");
+  const upd = await c.query(
+    `update core.integration_health
+     set state = $3, updated_at = now()
+     where organisation_id = $1 and integration_id = $2 and state <> $3
+     returning integration_id`,
+    [opts.orgId, opts.integrationId, opts.nextState],
+  );
+  if (!upd.rowCount) return false;
+
+  const info = (
+    await c.query<{ org_name: string; int_name: string; source_type: string }>(
+      `select o.name as org_name, i.name as int_name, i.source_type
+       from core.integrations i
+       join core.organisations o on o.id = i.organisation_id
+       where i.organisation_id = $1 and i.id = $2 and i.status = 'active'`,
+      [opts.orgId, opts.integrationId],
+    )
+  ).rows[0];
+  if (!info) return false;
+
+  const recipients = await c.query<{
+    user_id: string;
+    email: string;
+    email_verified: boolean;
+    email_enabled: boolean;
+    in_app_enabled: boolean;
+  }>(
+    `select m.user_id,
+            lower(u.email) as email,
+            u."emailVerified" as email_verified,
+            coalesce(np.email_enabled, true) as email_enabled,
+            coalesce(np.in_app_enabled, true) as in_app_enabled
+     from core.memberships m
+     join identity."user" u on u.id = m.user_id
+     left join operations.notification_preferences np on np.user_id = m.user_id
+     where m.organisation_id = $1
+       and m.status = 'active'
+       and m.role in ('owner','admin','security_manager','developer')`,
+    [opts.orgId],
+  );
+
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const stateUpper = opts.nextState.toUpperCase();
+  const subject = `[Integration Alert] ${info.int_name} is ${stateUpper} (${info.org_name})`.slice(0, 240);
+  const payload = JSON.stringify({
+    orgId: opts.orgId,
+    orgName: info.org_name,
+    integrationId: opts.integrationId,
+    integrationName: info.int_name,
+    sourceType: info.source_type,
+    healthState: opts.nextState,
+    detail: opts.detail,
+  });
+
+  for (const r of recipients.rows) {
+    if (r.in_app_enabled) {
+      await c.query(
+        `insert into operations.notifications (organisation_id, user_id, kind, title, dedupe_key)
+         values ($1, $2, 'integration_health', $3, $4)
+         on conflict (dedupe_key) where dedupe_key is not null do nothing`,
+        [
+          opts.orgId,
+          r.user_id,
+          `Integration '${info.int_name}' is ${stateUpper}`.slice(0, 240),
+          `int_hlth:${opts.integrationId}:${opts.nextState}:${dayKey}:inapp:${r.user_id}`,
+        ],
+      );
+    }
+    if (r.email_verified && r.email_enabled) {
+      await c.query(
+        `insert into operations.email_deliveries
+         (organisation_id, recipient_email, category, dedupe_key, subject, template_payload, provider, status)
+         values ($1, $2, 'integration_health', $3, $4, $5::jsonb, 'smtp', 'queued')
+         on conflict (dedupe_key) where dedupe_key is not null do nothing`,
+        [
+          opts.orgId,
+          r.email,
+          `int_hlth:${opts.integrationId}:${opts.nextState}:${dayKey}:mail:${r.email}`,
+          subject,
+          payload,
+        ],
+      );
+    }
   }
   return true;
 }

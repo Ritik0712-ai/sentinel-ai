@@ -1,15 +1,21 @@
 import { betterAuth } from "better-auth";
 import { twoFactor } from "better-auth/plugins";
-import { APIError } from "better-auth/api";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import pg from "pg";
 import type { Env } from "@sentinel/config";
-import type { Mailer } from "./mailer.js";
+import { MailDeliveryError, type Mailer } from "./mailer.js";
 import { isBlockedPassword } from "./passwords.js";
 
 /** Pool whose search_path puts Better Auth tables in the `identity` schema. */
 export function authPool(url: string): pg.Pool {
   return new pg.Pool({ connectionString: url, max: 5, options: "-c search_path=identity,public" });
+}
+
+function toAuthMailError(err: unknown): never {
+  if (err instanceof MailDeliveryError) {
+    throw new APIError("SERVICE_UNAVAILABLE", { message: err.safeMessage });
+  }
+  throw new APIError("SERVICE_UNAVAILABLE", { message: "Email delivery service is temporarily unavailable." });
 }
 
 export function authOptions(env: Env, pool: pg.Pool, mailer: Mailer) {
@@ -28,15 +34,31 @@ export function authOptions(env: Env, pool: pg.Pool, mailer: Mailer) {
       maxPasswordLength: 128,
       resetPasswordTokenExpiresIn: 60 * 30,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
-        await mailer.send(user.email, "Reset your Sentinel AI password", `Reset link (expires in 30 minutes): ${url}`);
+      sendResetPassword: async ({ user, url }: { user: { email: string; name?: string }; url: string }) => {
+        try {
+          await mailer.sendTemplate(user.email, { category: "password_reset", userName: user.name, url });
+        } catch (err) {
+          toAuthMailError(err);
+        }
       },
     },
     emailVerification: {
       sendOnSignUp: true,
       expiresIn: 60 * 60 * 24,
-      sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
-        await mailer.send(user.email, "Verify your Sentinel AI email", `Verify link: ${url}`);
+      sendVerificationEmail: async (
+        { user, url }: { user: { email: string; name?: string }; url: string },
+        request?: Request,
+      ) => {
+        const isResend = Boolean(request?.url?.includes("/send-verification-email"));
+        try {
+          await mailer.sendTemplate(user.email, {
+            category: isResend ? "verification_resend" : "account_verification",
+            userName: user.name,
+            url,
+          });
+        } catch (err) {
+          toAuthMailError(err);
+        }
       },
     },
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
@@ -59,6 +81,18 @@ export function authOptions(env: Env, pool: pg.Pool, mailer: Mailer) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Uniform readiness check BEFORE user lookup preserves account enumeration protection when SMTP is unconfigured.
+        if (
+          ctx.path === "/sign-up/email" ||
+          ctx.path === "/send-verification-email" ||
+          ctx.path === "/request-password-reset"
+        ) {
+          try {
+            mailer.assertReady();
+          } catch (err) {
+            toAuthMailError(err);
+          }
+        }
         if (ctx.path === "/sign-up/email" || ctx.path === "/reset-password") {
           const pw = (ctx.body?.password ?? ctx.body?.newPassword) as string | undefined;
           if (pw && isBlockedPassword(pw, ctx.body?.email as string | undefined)) {

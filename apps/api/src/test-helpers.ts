@@ -13,7 +13,20 @@ export const MAILPIT = "http://localhost:8025";
 export const GOOD_PW = "correct horse battery staple 42";
 
 export function testEnv() {
-  return loadEnv({ ...process.env, PUBLIC_BASE_URL: ORIGIN, DATABASE_URL: process.env.DATABASE_URL, APP_DATABASE_URL: process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL });
+  return loadEnv({
+    ...process.env,
+    PUBLIC_BASE_URL: ORIGIN,
+    DATABASE_URL: process.env.DATABASE_URL,
+    APP_DATABASE_URL: process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL,
+    // Strictly isolate automated tests & CI from real external SMTP delivery (never touch Gmail in tests).
+    MAIL_PROVIDER: "mailpit",
+    SMTP_HOST: process.env.MAILPIT_SMTP_HOST ?? "127.0.0.1",
+    SMTP_PORT: process.env.MAILPIT_SMTP_PORT ?? "1025",
+    SMTP_SECURE: "false",
+    SMTP_USER: undefined,
+    SMTP_PASS: undefined,
+    MAIL_FROM: "Sentinel AI <no-reply@sentinel.local>",
+  });
 }
 
 export function makeApp(policy?: SecurityPolicy) {
@@ -21,10 +34,10 @@ export function makeApp(policy?: SecurityPolicy) {
   const url = env.APP_DATABASE_URL ?? env.DATABASE_URL;
   const pool = createPool(url);
   const aPool = authPool(url);
-  const mailer: Mailer = smtpMailer(env);
+  const mailer: Mailer = smtpMailer(env, { pool });
   const auth = createAuth(env, aPool, mailer);
   const app = buildApp({ dbPing: async () => true, identity: { pool, auth, mailer, baseUrl: ORIGIN, policy } });
-  return { app, pool, close: async () => { await app.close(); await pool.end(); await aPool.end(); } };
+  return { app, pool, mailer, close: async () => { await app.close(); await pool.end(); await aPool.end(); } };
 }
 
 let ipN = Math.floor(Math.random() * 200) + 20;
@@ -49,17 +62,24 @@ export class Client {
   }
 }
 
-async function mailTo(email: string, subjectPart: string): Promise<string> {
+export async function mailMessageTo(email: string, subjectPart: string): Promise<{ Text: string; HTML: string; Subject: string }> {
   for (let i = 0; i < 40; i++) {
     const r = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email} subject:"${subjectPart}"`)}`);
     const j = (await r.json()) as { messages?: { ID: string }[] };
     if (j.messages?.[0]) {
-      const m = await (await fetch(`${MAILPIT}/api/v1/message/${j.messages[0].ID}`)).json() as { Text: string };
-      return m.Text;
+      return (await (await fetch(`${MAILPIT}/api/v1/message/${j.messages[0].ID}`)).json()) as {
+        Text: string;
+        HTML: string;
+        Subject: string;
+      };
     }
     await new Promise((x) => setTimeout(x, 150));
   }
   throw new Error(`no mail to ${email} (${subjectPart})`);
+}
+
+async function mailTo(email: string, subjectPart: string): Promise<string> {
+  return (await mailMessageTo(email, subjectPart)).Text;
 }
 export const linkIn = (text: string) => text.match(/https?:\/\/\S+/)![0];
 

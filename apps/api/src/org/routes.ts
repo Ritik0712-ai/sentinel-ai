@@ -7,7 +7,8 @@ import { can, ROLES, type Capability, type Principal } from "../permissions.js";
 import { writeAudit } from "../audit.js";
 import { getSessionUser, toHeaders, type SessionUser } from "../auth/plugin.js";
 import type { Auth } from "../auth/auth.js";
-import type { Mailer } from "../auth/mailer.js";
+import { MailDeliveryError, type Mailer } from "../auth/mailer.js";
+import { dispatchEmailBatch, prepareWorkspaceNotifications, sendAccountSecurityEmail } from "../mail/notifications.js";
 import * as svc from "./service.js";
 import * as sec from "./security.js";
 import * as apps from "./apps.js";
@@ -113,12 +114,30 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
     scoped(c, req, "membership.manage", async (cl, p) => ({ invitations: await svc.listInvitations(cl, p.orgId) })) });
 
   app.route({ method: "POST", url: `${O}/:orgId/invitations`, config: { access: "membership.manage" }, handler: async (req, reply) => {
-    const inv = await scoped(c, req, "membership.manage", async (cl, p) => {
+    const inv = await scoped(c, req, "membership.manage", async (cl, p, u) => {
       const b = z.object({ email: z.string().email().max(254), role: roleEnum }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input", b.error.issues.map((i) => ({ field: i.path.join("."), reason: i.message })));
-      return svc.createInvitation(cl, { orgId: p.orgId, actor: p, email: b.data.email, role: b.data.role as never, requestId: req.id });
+      const orgRow = (await cl.query<{ name: string }>("select name from core.organisations where id=$1", [p.orgId])).rows[0];
+      const created = await svc.createInvitation(cl, { orgId: p.orgId, actor: p, email: b.data.email, role: b.data.role as never, requestId: req.id });
+      return { ...created, orgId: p.orgId, orgName: orgRow?.name, role: b.data.role, inviterEmail: u.email };
     });
-    await c.mailer.send(inv.email, "You're invited to Sentinel AI", `Accept (expires ${inv.expires.toISOString()}): ${c.baseUrl}/invite/${inv.token}`);
+    try {
+      await c.mailer.sendTemplate(
+        inv.email,
+        {
+          category: "workspace_invitation",
+          orgName: inv.orgName,
+          role: inv.role,
+          inviterEmail: inv.inviterEmail,
+          expiresIso: inv.expires.toISOString(),
+          url: `${c.baseUrl}/invite/${inv.token}`,
+        },
+        { orgId: inv.orgId, dedupeKey: `invite:${inv.id}` },
+      );
+    } catch (err) {
+      if (err instanceof MailDeliveryError) throw new AppError(503, err.code, err.safeMessage);
+      throw new AppError(503, "email_delivery_failed", "Failed to deliver workspace invitation email.");
+    }
     return reply.code(201).send({ id: inv.id, email: inv.email, expires_at: inv.expires });
   } });
 
@@ -147,14 +166,37 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
       return svc.updateOrganisation(cl, { orgId: p.orgId, actorId: p.userId, name: b.data.name, version: b.data.version, requestId: req.id });
     }) });
 
-  app.route({ method: "POST", url: `${O}/:orgId/transfer-owner`, config: { access: "organisation.transfer" }, handler: async (req) =>
-    scoped(c, req, "organisation.transfer", async (cl, p, u) => {
+  app.route({ method: "POST", url: `${O}/:orgId/transfer-owner`, config: { access: "organisation.transfer" }, handler: async (req) => {
+    const res = await scoped(c, req, "organisation.transfer", async (cl, p, u) => {
       await sec.requireStepUp(cl, u.id, u.sessionId);
       const b = z.object({ memberId: uuid, version: z.number().int().positive() }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
       await svc.transferOwnership(cl, { orgId: p.orgId, actorId: p.userId, targetMemberId: b.data.memberId, version: b.data.version, requestId: req.id });
-      return { ok: true };
-    }) });
+      const dedupePrefix = `sec:owner_transfer:${p.orgId}:${b.data.version}`;
+      const notif = await prepareWorkspaceNotifications(cl, {
+        orgId: p.orgId,
+        roles: ["owner", "admin"],
+        kind: "security_notification",
+        title: "Workspace ownership was transferred",
+        dedupePrefix,
+      });
+      return { orgId: p.orgId, actorEmail: u.email, dedupePrefix, ...notif };
+    });
+    await dispatchEmailBatch(
+      c.mailer,
+      res.emailRecipients,
+      () => ({
+        category: "security_notification",
+        orgName: res.orgName,
+        eventTitle: "Workspace Ownership Transferred",
+        summary: `Primary ownership of workspace '${res.orgName}' was transferred following step-up verification.`,
+        actorEmail: res.actorEmail,
+        url: `${c.baseUrl}/app/${res.orgId}`,
+      }),
+      { orgId: res.orgId, dedupePrefix: res.dedupePrefix },
+    );
+    return { ok: true };
+  } });
 
   app.route({ method: "POST", url: "/api/v1/account/step-up", config: { access: "session" }, handler: async (req) => {
     const u = await requireUser(c, req);
@@ -195,6 +237,17 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   app.route({ method: "POST", url: "/api/v1/account/sessions/revoke-others", config: { access: "session" }, handler: async (req) => {
     const u = await requireUser(c, req);
     const revoked = await withTenant(c.pool, { userId: u.id }, (cl) => sec.revokeOthers(cl, u.id, u.sessionId));
+    if (revoked > 0) {
+      const bucket = new Date().toISOString().slice(0, 16);
+      await sendAccountSecurityEmail(c.pool, c.mailer, {
+        userId: u.id,
+        email: u.email,
+        eventTitle: "Active Sessions Revoked",
+        summary: `${revoked} other active session(s) on your Sentinel AI account were signed out.`,
+        url: `${c.baseUrl}/account/security`,
+        dedupeKey: `sec:revoke_others:${u.id}:${bucket}`,
+      });
+    }
     return { revoked };
   } });
 

@@ -215,38 +215,112 @@ export async function evaluateEventRules(c: pg.PoolClient, eventId: string, orgI
     if (!suppressed) {
       await correlateAlertToIncident(c, {
         orgId, appId: ev.application_id, envId: ev.environment_id,
-        alertId: aRes.rows[0]!.id, corrKey, title, severity: cfg.severity,
+        alertId: aRes.rows[0]!.id, corrKey, title, severity: cfg.severity, ruleId: cfg.rule_id,
       });
     }
   }
 }
 
-async function correlateAlertToIncident(c: pg.PoolClient, a: { orgId: string; appId: string; envId: string; alertId: string; corrKey: string; title: string; severity: string }) {
+async function enqueueCriticalIncidentNotifications(
+  c: pg.PoolClient,
+  a: { orgId: string; envId: string; incId: string; title: string; severity: string; ruleId: string },
+) {
+  await c.query("select set_config('app.mail_dispatch','1',true)");
+  const meta = (
+    await c.query<{ org_name: string; env_name: string | null }>(
+      `select o.name as org_name,
+              (select e.name from core.environments e where e.organisation_id = o.id and e.id = $2) as env_name
+       from core.organisations o where o.id = $1`,
+      [a.orgId, a.envId],
+    )
+  ).rows[0];
+  const orgName = meta?.org_name ?? "Workspace";
+  const envName = meta?.env_name ?? undefined;
+
+  const recipients = await c.query<{
+    user_id: string;
+    email: string;
+    email_verified: boolean;
+    email_enabled: boolean;
+    in_app_enabled: boolean;
+  }>(
+    `select m.user_id,
+            lower(u.email) as email,
+            u."emailVerified" as email_verified,
+            coalesce(np.email_enabled, true) as email_enabled,
+            coalesce(np.in_app_enabled, true) as in_app_enabled
+     from core.memberships m
+     join identity."user" u on u.id = m.user_id
+     left join operations.notification_preferences np on np.user_id = m.user_id
+     where m.organisation_id = $1
+       and m.status = 'active'
+       and m.role in ('owner','admin','security_manager','analyst')`,
+    [a.orgId],
+  );
+
+  const subject = `[CRITICAL] Sentinel AI Incident: ${a.title}`.slice(0, 240);
+  const payload = JSON.stringify({
+    orgId: a.orgId,
+    orgName,
+    incidentId: a.incId,
+    incidentTitle: a.title,
+    severity: a.severity,
+    ruleId: a.ruleId,
+    environmentName: envName,
+  });
+
+  for (const r of recipients.rows) {
+    if (r.in_app_enabled) {
+      await c.query(
+        `insert into operations.notifications (organisation_id, user_id, kind, title, dedupe_key)
+         values ($1, $2, 'critical_incident', $3, $4)
+         on conflict (dedupe_key) where dedupe_key is not null do nothing`,
+        [a.orgId, r.user_id, `Critical incident: ${a.title}`.slice(0, 240), `crit_inc:${a.incId}:inapp:${r.user_id}`],
+      );
+    }
+    if (r.email_verified && r.email_enabled) {
+      await c.query(
+        `insert into operations.email_deliveries
+         (organisation_id, recipient_email, category, dedupe_key, subject, template_payload, provider, status)
+         values ($1, $2, 'critical_incident', $3, $4, $5::jsonb, 'smtp', 'queued')
+         on conflict (dedupe_key) where dedupe_key is not null do nothing`,
+        [a.orgId, r.email, `crit_inc:${a.incId}:mail:${r.email}`, subject, payload],
+      );
+    }
+  }
+}
+
+async function correlateAlertToIncident(c: pg.PoolClient, a: { orgId: string; appId: string; envId: string; alertId: string; corrKey: string; title: string; severity: string; ruleId: string }) {
   // Upsert or lock open incident for (org, env, correlation_key)
-  const existing = await c.query<{ id: string; severity: string }>(
-    `select id, severity from incidents.incidents
+  const existing = await c.query<{ id: string; severity: string; title: string }>(
+    `select id, severity, title from incidents.incidents
      where organisation_id=$1 and environment_id=$2 and correlation_key=$3
        and status not in ('resolved','false_positive','benign')
      for update`,
     [a.orgId, a.envId, a.corrKey]);
 
   let incId: string;
+  let becameCritical = false;
+  let incTitle = a.title;
   if (existing.rows[0]) {
     incId = existing.rows[0].id;
+    incTitle = existing.rows[0].title;
     const nextSev = maxSev(existing.rows[0].severity, a.severity);
     if (nextSev !== existing.rows[0].severity) {
       await c.query("update incidents.incidents set severity=$2, version=version+1, updated_at=now() where id=$1", [incId, nextSev]);
+      if (nextSev === "critical") becameCritical = true;
     }
   } else {
-    const ins = await c.query<{ id: string }>(
+    const ins = await c.query<{ id: string; xmax: string }>(
       `insert into incidents.incidents (organisation_id,application_id,environment_id,correlation_key,title,severity,status)
        values ($1,$2,$3,$4,$5,$6,'detected')
        on conflict (organisation_id, environment_id, correlation_key)
        where correlation_key is not null and status not in ('resolved','false_positive','benign')
        do update set updated_at=now()
-       returning id`,
+       returning id, xmax::text`,
       [a.orgId, a.appId, a.envId, a.corrKey, a.title, a.severity]);
     incId = ins.rows[0]!.id;
+    if (ins.rows[0]!.xmax === "0" && a.severity === "critical") becameCritical = true;
     await c.query(
       "insert into incidents.incident_status_history (organisation_id,incident_id,actor_id,from_status,to_status,note) values ($1,$2,'system',null,'detected','Auto-correlated from detection alert')",
       [a.orgId, incId]);
@@ -254,4 +328,15 @@ async function correlateAlertToIncident(c: pg.PoolClient, a: { orgId: string; ap
   await c.query(
     "insert into incidents.incident_alerts (organisation_id,incident_id,alert_id) values ($1,$2,$3) on conflict do nothing",
     [a.orgId, incId, a.alertId]);
+
+  if (becameCritical) {
+    await enqueueCriticalIncidentNotifications(c, {
+      orgId: a.orgId,
+      envId: a.envId,
+      incId,
+      title: incTitle,
+      severity: "critical",
+      ruleId: a.ruleId,
+    });
+  }
 }

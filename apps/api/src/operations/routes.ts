@@ -5,6 +5,7 @@ import { writeAudit } from "../audit.js";
 import { withTenant } from "../db.js";
 import type { SessionUser } from "../auth/plugin.js";
 import * as sec from "../org/security.js";
+import { dispatchEmailBatch, prepareWorkspaceNotifications } from "../mail/notifications.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
 
 const uuid = z.string().uuid();
@@ -89,13 +90,36 @@ export function registerOperationsRoutes(app: FastifyInstance, c: Ctx, scoped: S
       return reply.code(201).send(r);
     }) });
 
-  app.route({ method: "DELETE", url: `${O}/:orgId`, config: { access: "organisation.delete" }, handler: async (req) =>
-    scoped(c, req, "organisation.delete", async (cl, p, u) => {
+  app.route({ method: "DELETE", url: `${O}/:orgId`, config: { access: "organisation.delete" }, handler: async (req) => {
+    const out = await scoped(c, req, "organisation.delete", async (cl, p, u) => {
       await sec.requireStepUp(cl, u.id, u.sessionId);
       await cl.query("update core.organisations set status='deletion_requested', version=version+1, updated_at=now() where id=$1", [p.orgId]);
       await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "organisation.deletion_requested", targetType: "organisation", targetId: p.orgId, result: "success", requestId: req.id });
-      return { status: "deletion_requested" };
-    }) });
+      const dedupePrefix = `sec:org_delete:${p.orgId}`;
+      const notif = await prepareWorkspaceNotifications(cl, {
+        orgId: p.orgId,
+        roles: ["owner", "admin"],
+        kind: "security_notification",
+        title: "Workspace deletion was requested",
+        dedupePrefix,
+      });
+      return { orgId: p.orgId, actorEmail: u.email, dedupePrefix, ...notif };
+    });
+    await dispatchEmailBatch(
+      c.mailer,
+      out.emailRecipients,
+      () => ({
+        category: "security_notification",
+        orgName: out.orgName,
+        eventTitle: "Workspace Deletion Requested",
+        summary: `Deletion was requested for workspace '${out.orgName}' following step-up verification.`,
+        actorEmail: out.actorEmail,
+        url: `${c.baseUrl}/app/${out.orgId}`,
+      }),
+      { orgId: out.orgId, dedupePrefix: out.dedupePrefix },
+    );
+    return { status: "deletion_requested" };
+  } });
 
   // Scoped SSE cursor replay (no sensitive payload)
   app.route({ method: "GET", url: `${O}/:orgId/stream`, config: { access: "organisation.read" }, handler: async (req, reply) =>
@@ -121,6 +145,17 @@ export function registerOperationsRoutes(app: FastifyInstance, c: Ctx, scoped: S
     const ok = await withTenant(c.pool, { userId: u.id }, async (cl) => (await cl.query("update operations.notifications set read_at=now() where id=$1 and user_id=$2", [id.data, u.id])).rowCount);
     if (!ok) throw notFound();
     return { ok: true };
+  } });
+
+  app.route({ method: "GET", url: "/api/v1/account/notification-preferences", config: { access: "session" }, handler: async (req) => {
+    const u = await requireUser(c, req);
+    return withTenant(c.pool, { userId: u.id }, async (cl) => {
+      const r = await cl.query<{ email_enabled: boolean; in_app_enabled: boolean }>(
+        "select email_enabled, in_app_enabled from operations.notification_preferences where user_id=$1",
+        [u.id],
+      );
+      return r.rows[0] ?? { email_enabled: true, in_app_enabled: true };
+    });
   } });
 
   app.route({ method: "PUT", url: "/api/v1/account/notification-preferences", config: { access: "session" }, handler: async (req) => {

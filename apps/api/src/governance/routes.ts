@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AppError, notFound } from "../errors.js";
 import { writeAudit } from "../audit.js";
 import * as sec from "../org/security.js";
+import { dispatchEmailBatch, prepareWorkspaceNotifications } from "../mail/notifications.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
 
 const uuid = z.string().uuid();
@@ -66,15 +67,38 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       return { id: id.data, version: nextVer };
     }) });
 
-  app.route({ method: "POST", url: `${O}/:orgId/automation/freeze`, config: { access: "policy.manage" }, handler: async (req, reply) =>
-    scoped(c, req, "policy.manage", async (cl, p, u) => {
+  app.route({ method: "POST", url: `${O}/:orgId/automation/freeze`, config: { access: "policy.manage" }, handler: async (req, reply) => {
+    const out = await scoped(c, req, "policy.manage", async (cl, p, u) => {
       await sec.requireStepUp(cl, u.id, u.sessionId);
       const b = z.object({ reason: z.string().min(3).max(500) }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
       const r = (await cl.query("insert into governance.automation_freezes (organisation_id,reason,created_by) values ($1,$2,$3) returning id, active, created_at", [p.orgId, b.data.reason, p.userId])).rows[0];
       await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "automation.freeze", targetType: "organisation", targetId: p.orgId, result: "success", requestId: req.id, metadata: { reason: b.data.reason } });
-      return reply.code(201).send(r);
-    }) });
+      const dedupePrefix = `sec:freeze:${r.id}`;
+      const notif = await prepareWorkspaceNotifications(cl, {
+        orgId: p.orgId,
+        roles: ["owner", "admin", "security_manager"],
+        kind: "security_notification",
+        title: `Automation freeze activated: ${b.data.reason.slice(0, 120)}`,
+        dedupePrefix,
+      });
+      return { row: r, orgId: p.orgId, actorEmail: u.email, reason: b.data.reason, dedupePrefix, ...notif };
+    });
+    await dispatchEmailBatch(
+      c.mailer,
+      out.emailRecipients,
+      () => ({
+        category: "security_notification",
+        orgName: out.orgName,
+        eventTitle: "Workspace Automation Freeze Activated",
+        summary: `Response execution was frozen in '${out.orgName}'. Reason: ${out.reason}`,
+        actorEmail: out.actorEmail,
+        url: `${c.baseUrl}/app/${out.orgId}/responses`,
+      }),
+      { orgId: out.orgId, dedupePrefix: out.dedupePrefix },
+    );
+    return reply.code(201).send(out.row);
+  } });
 
   app.route({ method: "POST", url: `${O}/:orgId/automation/unfreeze`, config: { access: "policy.manage" }, handler: async (req) =>
     scoped(c, req, "policy.manage", async (cl, p, u) => {
@@ -91,8 +115,8 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       return { proposals: r.rows };
     }) });
 
-  app.route({ method: "POST", url: `${O}/:orgId/responses`, config: { access: "response.propose" }, handler: async (req, reply) =>
-    scoped(c, req, "response.propose", async (cl, p) => {
+  app.route({ method: "POST", url: `${O}/:orgId/responses`, config: { access: "response.propose" }, handler: async (req, reply) => {
+    const out = await scoped(c, req, "response.propose", async (cl, p) => {
       const b = z.object({
         incident_id: uuid,
         action: z.enum(["session.revoke"]),
@@ -101,7 +125,7 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
         parameters: z.record(z.unknown()).default({}),
       }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
-      const inc = await cl.query("select 1 from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, b.data.incident_id]);
+      const inc = await cl.query<{ title: string }>("select title from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, b.data.incident_id]);
       if (!inc.rowCount) throw notFound();
 
       // Default-deny policy check: an active policy explicitly allowing the action MUST exist.
@@ -124,8 +148,50 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
          returning id, status, version, digest, expires_at, proposer_kind`,
         [p.orgId, b.data.incident_id, p.userId, b.data.action, b.data.target_type, b.data.target_id, JSON.stringify(b.data.parameters), digest, activePol.id, activePol.current_version, exp])).rows[0];
       await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "response.propose", targetType: "response_proposal", targetId: prop.id, result: "success", requestId: req.id });
-      return reply.code(201).send(prop);
-    }) });
+
+      const dedupePrefix = `resp_approval:${prop.id}`;
+      const notif = await prepareWorkspaceNotifications(cl, {
+        orgId: p.orgId,
+        roles: ["owner", "admin", "security_manager"],
+        excludeUserId: p.userId, // separation of duties: human proposer cannot self-approve
+        kind: "response_approval",
+        title: `Response approval required: ${b.data.action} on ${b.data.target_id}`,
+        dedupePrefix,
+      });
+
+      return {
+        prop,
+        orgId: p.orgId,
+        incidentId: b.data.incident_id,
+        incidentTitle: inc.rows[0]?.title,
+        action: b.data.action,
+        targetType: b.data.target_type,
+        targetId: b.data.target_id,
+        expiresIso: exp.toISOString(),
+        dedupePrefix,
+        ...notif,
+      };
+    });
+
+    await dispatchEmailBatch(
+      c.mailer,
+      out.emailRecipients,
+      () => ({
+        category: "response_approval",
+        orgName: out.orgName,
+        proposalId: out.prop.id,
+        incidentId: out.incidentId,
+        incidentTitle: out.incidentTitle,
+        action: out.action,
+        targetType: out.targetType,
+        targetId: out.targetId,
+        expiresIso: out.expiresIso,
+        url: `${c.baseUrl}/app/${out.orgId}/responses`,
+      }),
+      { orgId: out.orgId, dedupePrefix: out.dedupePrefix },
+    );
+    return reply.code(201).send(out.prop);
+  } });
 
   app.route({ method: "GET", url: `${O}/:orgId/responses/:id`, config: { access: "incident.read" }, handler: async (req) =>
     scoped(c, req, "incident.read", async (cl, p) => {

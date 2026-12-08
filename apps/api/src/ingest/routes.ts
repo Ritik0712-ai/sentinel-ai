@@ -49,6 +49,17 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
       return svc.getIntegrationHealth(cl, p.orgId, id.data);
     }) });
 
+  app.route({ method: "POST", url: `${O}/:orgId/integrations/:id/health-check`, config: { access: "application.manage" }, handler: async (req) => {
+    const res = await scoped(c, req, "application.manage", async (cl, p) => {
+      const id = uuid.safeParse((req.params as { id: string }).id);
+      const b = z.object({ stale_after_minutes: z.number().int().min(1).max(10080).default(1440) }).strict().safeParse(req.body ?? {});
+      if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      return svc.evaluateIntegrationHealth(cl, p.orgId, id.data, b.data.stale_after_minutes);
+    });
+    await c.mailer.flushQueued();
+    return res;
+  } });
+
   app.route({ method: "POST", url: `${O}/:orgId/integrations/:id/credentials`, config: { access: "credential.manage" }, handler: async (req, reply) =>
     scoped(c, req, "credential.manage", async (cl, p, u) => {
       await sec.requireStepUp(cl, u.id, u.sessionId);

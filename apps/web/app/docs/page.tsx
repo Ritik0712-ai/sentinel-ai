@@ -19,7 +19,7 @@ export default function DocsPage() {
         <section className="lp-panel" id="quickstart" style={{ marginBottom: 20 }}>
           <h2 style={{ marginTop: 0 }}>1. Local Flagship Quickstart</h2>
           <p style={{ color: "var(--mut)", margin: 0 }}>
-            Requirements: Node.js 22+, pnpm 12+, Docker Compose (PostgreSQL 17 + pgvector, Mailpit), and local Ollama (`qwen2.5:1.5b` and `all-minilm`).
+            Requirements: Node.js 22+, pnpm 12+, Docker Compose (PostgreSQL 17 + pgvector; Mailpit optional for automated test suites), authenticated Gmail SMTP (TLS 465 App Password in `.env`), and local Ollama (`qwen2.5:1.5b` and `all-minilm`).
           </p>
           <div className="md-code">
             <pre style={{ margin: 0 }}>{`./scripts/local-up.sh

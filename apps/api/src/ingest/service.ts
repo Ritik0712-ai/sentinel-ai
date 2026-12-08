@@ -35,6 +35,86 @@ export async function getIntegrationHealth(c: pg.PoolClient, orgId: string, id: 
   return r.rows[0];
 }
 
+export async function evaluateIntegrationHealth(c: pg.PoolClient, orgId: string, id: string, staleAfterMinutes = 1440) {
+  await c.query("select set_config('app.mail_dispatch','1',true)");
+  const cur = await c.query<{
+    id: string;
+    name: string;
+    source_type: string;
+    status: string;
+    state: string;
+    last_receipt_at: string | null;
+    last_heartbeat_at: string | null;
+    org_name: string;
+    is_stale: boolean;
+  }>(
+    `select i.id, i.name, i.source_type, i.status, h.state, h.last_receipt_at, h.last_heartbeat_at, o.name as org_name,
+            (coalesce(h.last_heartbeat_at, h.last_receipt_at) is not null
+             and coalesce(h.last_heartbeat_at, h.last_receipt_at) < now() - ($3 || ' minutes')::interval) as is_stale
+     from core.integrations i
+     join core.integration_health h on h.integration_id = i.id
+     join core.organisations o on o.id = i.organisation_id
+     where i.organisation_id = $1 and i.id = $2`,
+    [orgId, id, String(staleAfterMinutes)],
+  );
+  const row = cur.rows[0];
+  if (!row) throw notFound();
+
+  let alerted = false;
+  if (row.status === "active" && row.is_stale && row.state !== "stale") {
+    await c.query("update core.integration_health set state='stale', updated_at=now() where organisation_id=$1 and integration_id=$2", [orgId, id]);
+    row.state = "stale";
+    const recipients = await c.query<{
+      user_id: string;
+      email: string;
+      email_verified: boolean;
+      email_enabled: boolean;
+      in_app_enabled: boolean;
+    }>(
+      `select m.user_id, lower(u.email) as email, u."emailVerified" as email_verified,
+              coalesce(np.email_enabled, true) as email_enabled, coalesce(np.in_app_enabled, true) as in_app_enabled
+       from core.memberships m
+       join identity."user" u on u.id = m.user_id
+       left join operations.notification_preferences np on np.user_id = m.user_id
+       where m.organisation_id = $1 and m.status = 'active' and m.role in ('owner','admin','security_manager','developer')`,
+      [orgId],
+    );
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const detail = `No telemetry receipt or SDK heartbeat received for over ${staleAfterMinutes} minute(s).`;
+    const subject = `[Integration Alert] ${row.name} is STALE (${row.org_name})`.slice(0, 240);
+    const payload = JSON.stringify({
+      orgId,
+      orgName: row.org_name,
+      integrationId: id,
+      integrationName: row.name,
+      sourceType: row.source_type,
+      healthState: "stale",
+      detail,
+    });
+    for (const r of recipients.rows) {
+      if (r.in_app_enabled) {
+        await c.query(
+          `insert into operations.notifications (organisation_id, user_id, kind, title, dedupe_key)
+           values ($1, $2, 'integration_health', $3, $4)
+           on conflict (dedupe_key) where dedupe_key is not null do nothing`,
+          [orgId, r.user_id, `Integration '${row.name}' is STALE`.slice(0, 240), `int_hlth:${id}:stale:${dayKey}:inapp:${r.user_id}`],
+        );
+      }
+      if (r.email_verified && r.email_enabled) {
+        await c.query(
+          `insert into operations.email_deliveries
+           (organisation_id, recipient_email, category, dedupe_key, subject, template_payload, provider, status)
+           values ($1, $2, 'integration_health', $3, $4, $5::jsonb, 'smtp', 'queued')
+           on conflict (dedupe_key) where dedupe_key is not null do nothing`,
+          [orgId, r.email, `int_hlth:${id}:stale:${dayKey}:mail:${r.email}`, subject, payload],
+        );
+        alerted = true;
+      }
+    }
+  }
+  return { id: row.id, name: row.name, status: row.status, state: row.state, alerted };
+}
+
 export async function createCredential(c: pg.PoolClient, a: { orgId: string; userId: string; integrationId: string; expiresInDays?: number; requestId?: string }) {
   const int = await c.query("select id, status from core.integrations where organisation_id=$1 and id=$2", [a.orgId, a.integrationId]);
   if (!int.rows[0]) throw notFound();
