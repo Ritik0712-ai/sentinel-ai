@@ -4,6 +4,7 @@ node_modules/
 .env.*
 !.env.example
 .secrets/
+client_secret*.json
 _archive/
 dist/
 .next/

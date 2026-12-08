@@ -53,15 +53,18 @@ authUrl.searchParams.set("response_type", "code");
 authUrl.searchParams.set("scope", REQUIRED_SCOPE);
 authUrl.searchParams.set("access_type", "offline");
 authUrl.searchParams.set("prompt", "consent");
+authUrl.searchParams.set("login_hint", SENDER_EMAIL);
 authUrl.searchParams.set("state", state);
 
 console.log("\n=== Sentinel AI — Gmail REST API Minimum-Scope OAuth Setup ===");
 console.log("Scope requested (send-only):", REQUIRED_SCOPE);
-console.log("IMPORTANT: Set Google Auth Platform -> Audience -> Publishing status to 'In production'");
-console.log("before authorising so your refresh token does NOT expire after 7 days.\n");
-console.log("Open this URL in your browser and sign in as your dedicated sender Gmail account:\n");
-console.log(authUrl.toString());
-console.log(`\nWaiting for loopback callback on ${REDIRECT_URI} ...\n`);
+console.log("Target sender account      :", SENDER_EMAIL);
+console.log("Waiting for loopback callback on " + REDIRECT_URI + " ...\n");
+console.log("CONSENT_URL=" + authUrl.toString() + "\n");
+
+if (process.platform === "darwin" && process.env.NO_AUTO_OPEN !== "1") {
+  spawnSync("open", [authUrl.toString()], { stdio: "ignore" });
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
@@ -100,6 +103,15 @@ const server = http.createServer(async (req, res) => {
       process.exit(1);
     }
 
+    if (!String(data.scope ?? "").includes("gmail.send")) {
+      res.writeHead(400, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+      res.end("Missing required gmail.send scope; please re-run and tick 'Send email on your behalf'.");
+      console.error("OAuth grant did not include https://www.googleapis.com/auth/gmail.send (received: " + (data.scope ?? "none") + ")");
+      server.closeAllConnections?.();
+      server.close(() => process.exit(1));
+      return;
+    }
+
     if (existsSync(GMAIL_SECRET_FILE)) unlinkSync(GMAIL_SECRET_FILE);
     writeSecretFile(
       GMAIL_SECRET_FILE,
@@ -113,11 +125,12 @@ const server = http.createServer(async (req, res) => {
       },
       isGitIgnored,
     );
-    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Gmail API OAuth authorisation complete! Return to your terminal; you may close this tab.");
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+    res.end("Gmail API OAuth authorisation complete! Return to Antigravity; you may close this browser tab.");
     console.log("SUCCESS! Granted scope:", data.scope);
     console.log(`Saved Gmail OAuth credentials (mode 0600, git-ignored; not printed to terminal logs): ${GMAIL_SECRET_FILE}\n`);
-    server.close();
+    server.closeAllConnections?.();
+    server.close(() => process.exit(0));
   } catch (e) {
     res.writeHead(500).end("Unexpected error.");
     console.error("Token exchange network error:", e instanceof Error ? e.message : "unknown");
