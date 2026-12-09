@@ -59,4 +59,7 @@ jobs:
             cat /tmp/sentinel-api.log /tmp/sentinel-web.log
             exit 1
           fi
-          node scripts/browser-e2e.mjs
+          if ! node scripts/browser-e2e.mjs; then
+            tail -60 /tmp/sentinel-api.log /tmp/sentinel-web.log
+            exit 1
+          fi

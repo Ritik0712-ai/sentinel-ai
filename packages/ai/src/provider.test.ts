@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CloudflareWorkersAiProvider, AiUnavailableError, parseModelJson } from "./provider.js";
+import { CloudflareWorkersAiProvider, AiUnavailableError, parseModelJson, selectProvider } from "./provider.js";
 import {
   sanitizeStoredCopilotMessage,
   filterAuthorisedChatHistory,
@@ -9,6 +9,16 @@ import {
 describe("CloudflareWorkersAiProvider & Copilot historical scope security", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses deterministic inference for the application test profile without Vitest's NODE_ENV", () => {
+    vi.stubEnv("AI_PROVIDER", undefined);
+    vi.stubEnv("NODE_ENV", undefined);
+    vi.stubEnv("APP_ENV", "test");
+    expect(selectProvider().name).toBe("test-deterministic");
+    vi.stubEnv("APP_ENV", "hosted_beta");
+    expect(selectProvider().name).toBe("cloudflare");
   });
 
   it("parses raw and markdown-fenced JSON model outputs safely (including pre-parsed Cloudflare JSON objects)", async () => {

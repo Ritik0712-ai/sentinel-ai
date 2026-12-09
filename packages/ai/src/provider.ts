@@ -499,7 +499,7 @@ You MUST cite ONLY IDs from allowed_ids. Never invent IDs and never repeat the s
 
 export function selectProvider(): AiProvider {
   const mode = process.env.AI_PROVIDER ?? (process.env.APP_ENV === "hosted_beta" ? "cloudflare" : undefined);
-  if (mode === "deterministic" || (!mode && process.env.NODE_ENV === "test")) {
+  if (mode === "deterministic" || (!mode && (process.env.APP_ENV === "test" || process.env.NODE_ENV === "test"))) {
     return new DeterministicTestProvider();
   }
   if (mode === "cloudflare") {
