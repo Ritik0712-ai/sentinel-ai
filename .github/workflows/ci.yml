@@ -34,3 +34,29 @@ jobs:
       - run: pnpm test
       - run: pnpm db:migrate
       - run: pnpm --filter @sentinel/api test:int
+      - run: pnpm audit --prod
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - name: Verify browser workflows
+        env:
+          APP_ENV: test
+          EMBEDDED_WORKER_ENABLED: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          node apps/api/dist/server.js > /tmp/sentinel-api.log 2>&1 &
+          api_pid=$!
+          pnpm --filter @sentinel/web exec next start -H 127.0.0.1 -p 3000 > /tmp/sentinel-web.log 2>&1 &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+          ready=
+          for attempt in {1..20}; do
+            if curl -fsS http://127.0.0.1:4000/readyz >/dev/null && curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ -z "$ready" ]]; then
+            cat /tmp/sentinel-api.log /tmp/sentinel-web.log
+            exit 1
+          fi
+          node scripts/browser-e2e.mjs

@@ -41,6 +41,7 @@ export async function evaluateIntegrationHealth(c: pg.PoolClient, orgId: string,
     id: string;
     name: string;
     source_type: string;
+    application_id: string;
     status: string;
     state: string;
     last_receipt_at: string | null;
@@ -48,9 +49,8 @@ export async function evaluateIntegrationHealth(c: pg.PoolClient, orgId: string,
     org_name: string;
     is_stale: boolean;
   }>(
-    `select i.id, i.name, i.source_type, i.status, h.state, h.last_receipt_at, h.last_heartbeat_at, o.name as org_name,
-            (coalesce(h.last_heartbeat_at, h.last_receipt_at) is not null
-             and coalesce(h.last_heartbeat_at, h.last_receipt_at) < now() - ($3 || ' minutes')::interval) as is_stale
+    `select i.id, i.name, i.source_type, i.application_id, i.status, h.state, h.last_receipt_at, h.last_heartbeat_at, o.name as org_name,
+            (coalesce(greatest(h.last_heartbeat_at, h.last_receipt_at),i.created_at) < now() - ($3 || ' minutes')::interval) as is_stale
      from core.integrations i
      join core.integration_health h on h.integration_id = i.id
      join core.organisations o on o.id = i.organisation_id
@@ -76,8 +76,12 @@ export async function evaluateIntegrationHealth(c: pg.PoolClient, orgId: string,
        from core.memberships m
        join identity."user" u on u.id = m.user_id
        left join operations.notification_preferences np on np.user_id = m.user_id
-       where m.organisation_id = $1 and m.status = 'active' and m.role in ('owner','admin','security_manager','developer')`,
-      [orgId],
+       where m.organisation_id = $1 and m.status = 'active'
+         and (m.role in ('owner','admin','security_manager') or (m.role = 'developer' and exists (
+           select 1 from core.application_grants g where g.organisation_id=m.organisation_id
+             and g.membership_id=m.id and g.status='active' and g.application_id=$2
+         )))`,
+      [orgId, row.application_id],
     );
     const dayKey = new Date().toISOString().slice(0, 10);
     const detail = `No telemetry receipt or SDK heartbeat received for over ${staleAfterMinutes} minute(s).`;
@@ -163,7 +167,8 @@ export async function authenticateIngestKey(pool: pg.Pool, bearer: string): Prom
     const ir = await cl.query(
       `select i.application_id, i.environment_id, i.status as int_status, a.status as app_status
        from core.integrations i join core.applications a on a.organisation_id=i.organisation_id and a.id=i.application_id
-       where i.organisation_id=$1 and i.id=$2`, [row.organisation_id, row.integration_id]);
+       join core.organisations o on o.id=i.organisation_id
+       where i.organisation_id=$1 and i.id=$2 and o.status='active'`, [row.organisation_id, row.integration_id]);
     const info = ir.rows[0];
     if (!info || info.int_status !== "active" || info.app_status !== "active") return null;
     return { orgId: row.organisation_id, appId: info.application_id, envId: info.environment_id, integrationId: row.integration_id, credentialId: row.id };
@@ -185,6 +190,12 @@ export async function ingestEvents(pool: pg.Pool, p: IngestPrincipal, events: In
   }
 
   return withTenant(pool, { orgId: p.orgId }, async (cl) => {
+    const active = await cl.query(
+      `select 1 from core.organisations o join core.integrations i on i.organisation_id=o.id
+       join core.applications a on a.organisation_id=o.id and a.id=i.application_id
+       where o.id=$1 and i.id=$2 and o.status='active' and i.status='active' and a.status='active'`,
+      [p.orgId, p.integrationId]);
+    if (!active.rowCount) throw notFound();
     const ids = [...seen.keys()];
     const existing = await cl.query<{ id: string; external_event_id: string; payload_digest: string; event_id: string; status: string }>(
       "select id, external_event_id, payload_digest, event_id, status from telemetry.event_receipts where integration_id=$1 and external_event_id = any($2::text[])",

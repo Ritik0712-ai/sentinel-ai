@@ -38,6 +38,11 @@ export function buildApp(deps: Deps) {
       return reply.code(err.status).send({ error: { code: err.code, message: err.message, request_id: req.id, details: err.details ?? [] } });
     }
     const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500) {
+      const rawCode = (err as { code?: unknown }).code;
+      const code = typeof rawCode === "string" && /^[A-Z0-9_]{2,40}$/.test(rawCode) ? rawCode : undefined;
+      console.error(JSON.stringify({ event: "api_error", requestId: req.id, method: req.method, route: req.routeOptions.url, code }));
+    }
     return reply.code(status).send({ error: { code: status === 500 ? "internal" : "bad_request", message: status === 500 ? "Internal error" : "Bad request", request_id: req.id, details: [] } });
   });
   app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: { code: "not_found", message: "Not found", request_id: req.id, details: [] } }));

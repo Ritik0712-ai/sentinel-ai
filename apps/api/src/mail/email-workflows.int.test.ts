@@ -106,6 +106,9 @@ describe("email delivery workflows (8 branded templates, resend, preferences, de
         criticality: "critical",
       });
       const appId = appRes.json.id as string;
+      const membersForGrant = (await owner.req("GET", `/api/v1/organisations/${orgId}/members`)).json.members as Array<{ id: string; email: string }>;
+      const memberForGrant = membersForGrant.find((m) => m.email === analyst.email)!;
+      expect((await owner.req("PUT", `/api/v1/organisations/${orgId}/applications/${appId}/grants`, { membershipId: memberForGrant.id, grant: true })).status).toBe(200);
       const envRes = await owner.req("POST", `/api/v1/organisations/${orgId}/applications/${appId}/environments`, {
         name: "prod",
         type: "production",

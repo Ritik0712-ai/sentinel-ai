@@ -124,7 +124,7 @@ describe("Cloud Hosted Security Gate (Historical Copilot revocation, embedding i
       EMBEDDED_WORKER_ENABLED: "true",
       MAIL_PROVIDER: "mailpit",
       SMTP_HOST: "127.0.0.1",
-      SMTP_PORT: "1025",
+      SMTP_PORT: process.env.MAILPIT_SMTP_PORT ?? "1025",
       SMTP_SECURE: "false",
     });
 
@@ -142,7 +142,7 @@ describe("Cloud Hosted Security Gate (Historical Copilot revocation, embedding i
       EMBEDDED_WORKER_ENABLED: "true",
       MAIL_PROVIDER: "mailpit",
       SMTP_HOST: "127.0.0.1",
-      SMTP_PORT: "1025",
+      SMTP_PORT: process.env.MAILPIT_SMTP_PORT ?? "1025",
       SMTP_SECURE: "false",
     });
 
@@ -197,6 +197,9 @@ describe("Cloud Hosted Security Gate (Historical Copilot revocation, embedding i
 
       // 4. Ingest an event -> adaptive embedded worker wakes automatically and processes receipt + incident!
       const voxApp = (await owner.req("POST", `/api/v1/organisations/${org.id}/applications`, { name: "Voxora", criticality: "high" })).json;
+      const membersForGrant = (await owner.req("GET", `/api/v1/organisations/${org.id}/members`)).json.members as Array<{ id: string; email: string }>;
+      const memberForGrant = membersForGrant.find((m) => m.email === stranger.email)!;
+      expect((await owner.req("PUT", `/api/v1/organisations/${org.id}/applications/${voxApp.id}/grants`, { membershipId: memberForGrant.id, grant: true })).status).toBe(200);
       const voxEnv = (await owner.req("POST", `/api/v1/organisations/${org.id}/applications/${voxApp.id}/environments`, { name: "dev", type: "development" })).json;
       const voxInt = (await owner.req("POST", `/api/v1/organisations/${org.id}/integrations`, {
         application_id: voxApp.id,

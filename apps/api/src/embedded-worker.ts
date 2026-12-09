@@ -14,8 +14,7 @@ export interface EmbeddedWorkerHandle {
  * Design guarantees:
  * 1. Event-driven wake (`nudge()`) processes accepted SDK events, AI investigations, and queued emails immediately (0ms delay).
  * 2. Cold-start / restart recovery runs one sweep on boot to recover durable queued jobs and expired leases (`lease_until < now()`).
- * 3. Adaptive idle backoff transitions to `dormant` (0 background SQL queries, 0 active timers) after 2 empty post-drain checks,
- *    allowing Neon PostgreSQL to scale to zero after 5m idle and Render Free to spin down after 15m idle without wasting shared quotas.
+ * 3. Dormancy is entered only after pending retries and leases have been checked.
  */
 export function startEmbeddedWorker(
   pool: pg.Pool,
@@ -41,16 +40,50 @@ export function startEmbeddedWorker(
     }
   }
 
-  function scheduleFollowUpCheck() {
+  async function nextPendingTime() {
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.worker_claim','1',true),set_config('app.mail_dispatch','1',true)");
+      const result = await client.query<{ next_at: Date | null }>(`
+        select min(next_at) as next_at from (
+          select case when status='queued' then available_at else lease_until end as next_at
+          from operations.job_outbox where status in ('queued','processing')
+            and job_type in ('event.process','investigation.run')
+          union all
+          select case when status='queued' then available_at else lease_until end
+          from operations.email_deliveries where status in ('queued','processing')
+        ) jobs
+      `);
+      await client.query("commit");
+      return result.rows[0]?.next_at ?? null;
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async function scheduleFollowUpCheck() {
     clearTimer();
     if (stopping) return;
-    // Two post-drain follow-up checks (3s, then 15s capped by maxBackoffMs), then full dormancy (0 DB polling).
+    let delayMs = Math.min(maxBackoffMs, 15_000);
     if (emptyChecks >= 2) {
-      state = "dormant";
-      return;
+      try {
+        const pendingAt = await nextPendingTime();
+        if (stopping || activeRunners > 0 || emptyChecks < 2) return;
+        if (!pendingAt) {
+          state = "dormant";
+          return;
+        }
+        delayMs = Math.max(250, Math.min(maxBackoffMs, pendingAt.getTime() - Date.now()));
+      } catch {
+        if (stopping || activeRunners > 0) return;
+        console.error("[embedded-worker] Could not read pending job schedule");
+      }
     }
     state = "backoff";
-    const delayMs = Math.min(maxBackoffMs, emptyChecks === 0 ? 3_000 : 15_000);
     backoffTimer = setTimeout(() => {
       backoffTimer = null;
       spawnIfAvailable();
@@ -99,7 +132,7 @@ export function startEmbeddedWorker(
         if (pendingNudge) {
           spawnIfAvailable();
         } else {
-          scheduleFollowUpCheck();
+          await scheduleFollowUpCheck();
         }
       }
     }

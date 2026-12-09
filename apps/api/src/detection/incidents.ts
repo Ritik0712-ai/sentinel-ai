@@ -164,3 +164,8 @@ export async function splitIncident(c: pg.PoolClient, a: { orgId: string; userId
   await writeAudit(c, { orgId: a.orgId, actorId: a.userId, action: "incident.split", targetType: "incident", targetId: newId, result: "success", requestId: a.requestId, metadata: { source_id: a.sourceId } });
   return { id: newId };
 }
+
+export async function requireVisibleIncident(c: pg.PoolClient, orgId: string, id: string): Promise<void> {
+  const result = await c.query("select 1 from incidents.incidents where organisation_id=$1 and id=$2", [orgId, id]);
+  if (!result.rowCount) throw notFound();
+}

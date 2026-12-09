@@ -10,24 +10,24 @@ shasum -a 256 -c "$BACKUP_FILE.sha256"
 DRILL_DB="sentinel_restore_drill"
 dc() { docker compose -f "$ROOT/docker-compose.yml" exec -T postgres "$@"; }
 
-dc psql -U sentinel -d postgres -c "DROP DATABASE IF EXISTS $DRILL_DB;" >/dev/null
-dc psql -U sentinel -d postgres -c "CREATE DATABASE $DRILL_DB;" >/dev/null
-dc psql -U sentinel -d "$DRILL_DB" -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto;" >/dev/null
+dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d postgres -c "DROP DATABASE IF EXISTS $DRILL_DB;" >/dev/null
+dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d postgres -c "CREATE DATABASE $DRILL_DB;" >/dev/null
+dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d "$DRILL_DB" -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto;" >/dev/null
 openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$BACKUP_FILE" \
-  | dc psql -U sentinel -d "$DRILL_DB" >/dev/null
+  | dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d "$DRILL_DB" >/dev/null
 
 # Post-restore safety: invalidate in-flight proposals so restored DB never replays external actions
-dc psql -U sentinel -d "$DRILL_DB" -c "UPDATE governance.response_proposals SET status='cancelled', updated_at=now() WHERE status IN ('queued','executing');" >/dev/null
+dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d "$DRILL_DB" -c "UPDATE governance.response_proposals SET status='cancelled', updated_at=now() WHERE status IN ('queued','executing');" >/dev/null
 
 # Verify RLS and restricted role boundaries on restored DB
-ZERO_ROWS=$(dc psql -U sentinel_app -d "$DRILL_DB" -tAc "SELECT count(*) FROM core.organisations;")
+ZERO_ROWS=$(dc psql -X -v ON_ERROR_STOP=1 -U sentinel_app -d "$DRILL_DB" -tAc "SELECT count(*) FROM core.organisations;")
 [ "$ZERO_ROWS" -eq 0 ] || { echo "FAIL: sentinel_app bypassed RLS ($ZERO_ROWS rows)" >&2; exit 1; }
 
-if dc psql -U sentinel_response -d "$DRILL_DB" -c "INSERT INTO core.organisations (name,slug,created_by) VALUES ('x','x-x','x');" >/dev/null 2>&1; then
+if dc psql -X -v ON_ERROR_STOP=1 -U sentinel_response -d "$DRILL_DB" -c "INSERT INTO core.organisations (name,slug,created_by) VALUES ('x','x-x','x');" >/dev/null 2>&1; then
   echo "FAIL: sentinel_response allowed write to core.organisations" >&2; exit 1
 fi
 
-ORGS=$(dc psql -U sentinel -d "$DRILL_DB" -tAc "SELECT count(*) FROM core.organisations;")
-RLS=$(dc psql -U sentinel -d "$DRILL_DB" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname IN ('core','telemetry','incidents','intelligence','governance','operations') AND rowsecurity=true;")
-dc psql -U sentinel -d postgres -c "DROP DATABASE $DRILL_DB;" >/dev/null
+ORGS=$(dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d "$DRILL_DB" -tAc "SELECT count(*) FROM core.organisations;")
+RLS=$(dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d "$DRILL_DB" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname IN ('core','telemetry','incidents','intelligence','governance','operations') AND rowsecurity=true;")
+dc psql -X -v ON_ERROR_STOP=1 -U sentinel -d postgres -c "DROP DATABASE $DRILL_DB;" >/dev/null
 echo "Encrypted restore drill OK: organisations=$ORGS rls_tables=$RLS sentinel_app_no_ctx=$ZERO_ROWS sentinel_response_denied=true"

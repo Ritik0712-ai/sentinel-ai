@@ -26,7 +26,7 @@ services:
       - key: DB_STORAGE_HARD_LIMIT_MB
         value: "450"
       - key: REGISTRATION_MODE
-        value: invite_only
+        value: open
       - key: HOSTED_MAX_ACCOUNTS
         value: "10"
       - key: RESPONSE_EXECUTION_ENABLED

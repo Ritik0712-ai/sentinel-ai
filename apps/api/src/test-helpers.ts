@@ -9,7 +9,7 @@ import { smtpMailer } from "./auth/mailer.js";
 import type { SecurityPolicy } from "./org/security.js";
 
 export const ORIGIN = "http://localhost:3000";
-export const MAILPIT = "http://localhost:8025";
+export const MAILPIT = process.env.MAILPIT_HTTP_URL ?? "http://localhost:8025";
 export const GOOD_PW = "correct horse battery staple 42";
 
 export function testEnv() {

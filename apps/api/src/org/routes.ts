@@ -59,7 +59,7 @@ async function scoped<T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: 
   if (!orgId.success) throw notFound();
   const pol = c.policy ?? sec.DEFAULT_POLICY;
   const decision = await withTenant(c.pool, { userId: user.id, orgId: orgId.data }, async (cl) => {
-    const m = await svc.getMembership(cl, orgId.data, user.id);
+    const m = await svc.getMembership(cl, orgId.data, user.id, cap === "organisation.delete");
     if (!m) return null; // uniform 404 for non-members
     const ses = await sec.enforcePrivilegedSession(cl, { userId: user.id, sessionId: user.sessionId, sessionCreatedAt: user.sessionCreatedAt, role: m.role }, pol);
     if (ses !== "ok") {
@@ -75,10 +75,12 @@ async function scoped<T>(c: Ctx, req: FastifyRequest, cap: Capability, fn: (cl: 
   if (!decision) throw notFound();
   if ("expired" in decision) throw new AppError(401, "session_expired", "Privileged session expired; please sign in again");
   if (!decision.d.ok) throw new AppError(403, decision.d.code, decision.d.code === "mfa_required" ? "Enrol TOTP before using this capability" : "Forbidden");
-  return withTenant(c.pool, { userId: user.id, orgId: orgId.data }, async (cl) => {
+  return withTenant(c.pool, { userId: user.id, orgId: orgId.data, exclusiveWorkspace: cap === "organisation.delete" }, async (cl) => {
     // Re-verify membership inside the mutating transaction (revocation is immediate).
-    const m = await svc.getMembership(cl, orgId.data, user.id);
+    const m = await svc.getMembership(cl, orgId.data, user.id, cap === "organisation.delete");
     if (!m || m.role !== decision.principal.role) throw notFound();
+    const scope = apps.ORG_WIDE.has(m.role) ? "" : apps.GRANT_SCOPED.has(m.role) ? "grants" : "none";
+    await cl.query("select set_config('app.project_scope',$1,true)", [scope]);
     return fn(cl, decision.principal, user);
   });
 }

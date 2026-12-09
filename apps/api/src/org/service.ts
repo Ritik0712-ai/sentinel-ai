@@ -24,12 +24,17 @@ export async function createOrganisation(c: pg.PoolClient, userId: string, name:
 export async function listOrganisations(c: pg.PoolClient, userId: string) {
   const r = await c.query(
     `select o.id, o.name, o.slug, m.role from core.memberships m join core.organisations o on o.id = m.organisation_id
-     where m.user_id=$1 and m.status='active' order by o.name`, [userId]);
+     where m.user_id=$1 and m.status='active' and o.status <> 'deleted' order by o.name`, [userId]);
   return r.rows;
 }
 
-export async function getMembership(c: pg.PoolClient, orgId: string, userId: string): Promise<{ id: string; role: Role } | null> {
-  const r = await c.query("select id, role from core.memberships where organisation_id=$1 and user_id=$2 and status='active'", [orgId, userId]);
+export async function getMembership(c: pg.PoolClient, orgId: string, userId: string, allowDeletion = false): Promise<{ id: string; role: Role } | null> {
+  const r = await c.query(
+    `select m.id, m.role from core.memberships m join core.organisations o on o.id=m.organisation_id
+     where m.organisation_id=$1 and m.user_id=$2 and m.status='active'
+       and (o.status not in ('deleted','deletion_requested') or ($3 and o.status='deletion_requested'))`,
+    [orgId, userId, allowDeletion],
+  );
   return r.rows[0] ?? null;
 }
 
@@ -123,7 +128,18 @@ export async function acceptInvitation(c: pg.PoolClient, user: { id: string; ema
 
 export async function listAudit(c: pg.PoolClient, orgId: string, limit: number) {
   const r = await c.query(
-    "select seq, actor_id, action, target_type, target_id, result, created_at, metadata from core.audit_records where organisation_id=$1 order by seq desc limit $2", [orgId, limit]);
+    `select seq, actor_id, action, target_type, target_id, result, created_at, metadata
+     from core.audit_records a where a.organisation_id=$1 and (not core.project_scope_limited()
+       or (a.target_type='application' and exists (
+         select 1 from core.applications p where p.organisation_id=a.organisation_id
+           and p.id::text=a.target_id and core.project_permitted(p.organisation_id,p.id)))
+       or (a.target_type='incident' and exists (
+         select 1 from incidents.incidents i where i.organisation_id=a.organisation_id and i.id::text=a.target_id))
+       or (a.target_type='integration' and exists (
+         select 1 from core.integrations i where i.organisation_id=a.organisation_id and i.id::text=a.target_id))
+       or (a.target_type='environment' and exists (
+         select 1 from core.environments e where e.organisation_id=a.organisation_id and e.id::text=a.target_id)))
+     order by seq desc limit $2`, [orgId, limit]);
   return r.rows;
 }
 

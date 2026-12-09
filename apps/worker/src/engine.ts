@@ -254,8 +254,12 @@ async function enqueueCriticalIncidentNotifications(
      left join operations.notification_preferences np on np.user_id = m.user_id
      where m.organisation_id = $1
        and m.status = 'active'
-       and m.role in ('owner','admin','security_manager','analyst')`,
-    [a.orgId],
+       and (m.role in ('owner','admin','security_manager') or (m.role = 'analyst' and exists (
+         select 1 from core.application_grants g
+         join core.environments e on e.organisation_id=g.organisation_id and e.application_id=g.application_id
+         where g.organisation_id=m.organisation_id and g.membership_id=m.id and g.status='active' and e.id=$2
+       )))`,
+    [a.orgId, a.envId],
   );
 
   const subject = `[CRITICAL] Sentinel AI Incident: ${a.title}`.slice(0, 240);

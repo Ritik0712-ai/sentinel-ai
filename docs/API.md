@@ -42,3 +42,19 @@ Each row's input is typed/validated; permission defined in PERMISSIONS. Create e
 POST body `{events:[{schema_version:"1.0",event_id:"source-stable-id",occurred_at:"2026-12-06T10:30:00Z",type:"authentication.failure",outcome:"failure",actor:{id:"demo-user",type:"user"},resource:{type:"authentication_endpoint",id:"login"},attributes:{reason:"invalid_credentials"}}]}`. Single event is batch of 1. Max 100 events, 16KiB per event, 1MiB uncompressed batch; max depth 5, bounded strings, schema version and type allowlists. Reject unknown ownership fields and prohibited secret fields; server derives org/app/env/integration, timestamp and canonical sanitised digest. Atomic batch: reject malformed/conflicting records before committing any new ones. Identical scoped event ID/content returns receipt; conflicting digest 409. New or mixed accepted batch -> 202 `{request_id,accepted,duplicates,receipts:[{id,event_id,status}]}` after durable transaction; all duplicates -> 200 existing receipts. No quota double charge. Receipt status distinguishes accepted/processed/failed. 429 or 503 before commit if capacity unavailable. See DETECTION_ENGINE.
 
 SSE `id: <opaque cursor>`, `event: incident.updated`, `data: {incident_id,version}`; reauthorise, never broadcast cross-tenant, reconnect and full refresh if cursor expired. Exports private and short-lived. Webhook verify raw signed body, timestamp/replay where supported, provider ID dedup. SDK retries safe transport errors, stable event ID and bounded queue. OpenAPI contract and generated examples must match actual handlers; schema, auth and error tests in each slice. This catalogue is a baseline, not complete generated OpenAPI.
+
+## Project and workspace data
+
+Workspace owners can use the Reports page or the endpoints below after a fresh account step-up. Use existing application IDs as project IDs. Responses for downloads use private, no-store caching and attachment filenames.
+
+| Method and path under `/api/v1/organisations/:orgId` | Request and behaviour |
+| --- | --- |
+| `POST /data-export/download` | `{ project_id?: uuid, format?: "json" \| "pdf" }`. JSON exports operational records for the selected project or workspace. A PDF provides counts and recent incidents. The API returns 413 for a JSON archive larger than 16 MiB. Export projects separately for large workspaces. |
+| `GET /reports/:id/pdf` | Downloads a current, authorized incident report as PDF. The existing JSON endpoint remains available. |
+| `POST /permanent-deletion` | `{ project_id?: uuid, confirmation: string }`. The confirmation must exactly match the selected project or workspace name. Deletes operational data in one transaction, including project-dependent records. Workspace deletion retains an audit tombstone and the append-only audit trail. Shared account records and separate backup copies follow their own lifecycles. |
+
+Export contents exclude authentication material, token digests, private Copilot transcripts, individual notification deliveries, and saved report payload copies. Saved retention settings determine when new reports expire and how long processed raw telemetry is kept. While the API is awake, maintenance runs at startup and every 10 minutes, removes expired reports and eligible records in batches, and checks integrations for 24 hours of silence. Records whose event jobs are still pending are kept until processing finishes. Historical incident summaries and the audit trail have separate lifecycles. JSON export and deletion do not request actions from external integrations.
+
+## Hosted account capacity
+
+Hosted registration stays open for the first 10 account records, including accounts pending verification. Apply database migrations before starting a hosted API revision. The API configures the database signup limit from `HOSTED_MAX_ACCOUNTS` at startup, and the database commits seat usage in the same operation as account creation.

@@ -1,8 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
 const BASE = "http://localhost:3000";
-const MAILPIT = "http://localhost:8025";
+const MAILPIT = process.env.MAILPIT_HTTP_URL ?? "http://localhost:8025";
 const PW = "correct horse battery staple 42";
 
 function b32decode(s) {
@@ -151,12 +152,31 @@ try {
   if (overflow) throw new Error("Horizontal overflow detected at 375px mobile viewport on Copilot page");
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // 8. Sign out
+  // 8. Export the project, verify both downloads, and delete the synthetic project.
+  await page.getByRole("link", { name: "Reports & Retention" }).click();
+  await page.getByLabel("Export or delete data for").selectOption({ label: "Browser App" });
+  await page.getByLabel("Authenticator code", { exact: true }).fill(totp(secret));
+  const jsonEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON records" }).click();
+  const archive = JSON.parse(await readFile(await (await jsonEvent).path(), "utf8"));
+  if (archive.project.name !== "Browser App" || !archive.records["incidents.incidents"].length) {
+    throw new Error("Project JSON download was missing scoped data");
+  }
+  const pdfEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PDF overview" }).click();
+  const pdf = await readFile(await (await pdfEvent).path());
+  if (pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("Project PDF download was invalid");
+  await page.getByText("Delete project data", { exact: true }).click();
+  await page.getByLabel("Type Browser App to confirm").fill("Browser App");
+  await page.getByRole("button", { name: "Permanently delete project data" }).click();
+  await page.getByText("Project data deleted.", { exact: true }).waitFor();
+
+  // 9. Sign out
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL("**/signin");
 
   if (pageErrors.length) throw new Error("Page errors: " + pageErrors.join("; "));
-  console.log("BROWSER_E2E_PASS: all 8 real-browser steps verified with 0 page errors");
+  console.log("BROWSER_E2E_PASS: all 9 real-browser steps verified with 0 page errors");
 } finally {
   await browser.close();
 }

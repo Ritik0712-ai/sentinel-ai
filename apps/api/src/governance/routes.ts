@@ -122,7 +122,7 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
         action: z.enum(["session.revoke"]),
         target_type: z.enum(["demo_session"]),
         target_id: z.string().min(1).max(256),
-        parameters: z.record(z.unknown()).default({}),
+        parameters: z.record(z.string(), z.unknown()).default({}),
       }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
       const inc = await cl.query<{ title: string }>("select title from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, b.data.incident_id]);

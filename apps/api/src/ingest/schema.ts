@@ -54,7 +54,7 @@ export const ingestEventSchema = z.object({
   source_severity: z.enum(["low", "medium", "high", "critical"]).optional(),
   actor: refSchema.optional(),
   resource: refSchema.optional(),
-  attributes: z.record(z.unknown()).refine((a) => checkDepth(a, 1), "Attributes exceed max depth 5").optional(),
+  attributes: z.record(z.string(), z.unknown()).refine((a) => checkDepth(a, 1), "Attributes exceed max depth 5").optional(),
 }).strict().refine((e) => Buffer.byteLength(JSON.stringify(e), "utf8") <= 16384, "Event exceeds 16KiB limit");
 
 export const ingestBatchSchema = z.object({

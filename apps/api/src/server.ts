@@ -3,11 +3,15 @@ import { createPool, pingDb } from "@sentinel/database";
 import { buildApp } from "./app.js";
 import { authPool, createAuth } from "./auth/auth.js";
 import { smtpMailer } from "./auth/mailer.js";
+import { startWorkspaceMaintenance } from "./operations/maintenance.js";
 import { startEmbeddedWorker, type EmbeddedWorkerHandle } from "./embedded-worker.js";
 
 const env = loadEnv();
 const url = runtimeDatabaseUrl(env);
 const pool = createPool(url, { max: env.DB_POOL_MAX });
+if (env.APP_ENV === "hosted_beta") {
+  await pool.query("select identity.configure_hosted_signup_capacity($1)", [env.HOSTED_MAX_ACCOUNTS]);
+}
 const mailer = smtpMailer(env, { pool });
 const aPool = authPool(url, Math.max(2, Math.min(5, env.DB_POOL_MAX)));
 const auth = createAuth(env, aPool, mailer);
@@ -44,7 +48,9 @@ const app = buildApp({
   },
 });
 
+const stopMaintenance = startWorkspaceMaintenance(pool, () => embeddedWorker?.nudge());
 const stop = async () => {
+  await stopMaintenance();
   if (localMailTimer) clearInterval(localMailTimer);
   if (embeddedWorker) await embeddedWorker.stop();
   await app.close();

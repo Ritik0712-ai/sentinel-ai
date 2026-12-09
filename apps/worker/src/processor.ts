@@ -81,6 +81,12 @@ export async function processNextJob(
   try {
     await exec.query("begin");
     await exec.query("select set_config('app.organisation_id',$1,true)", [job.organisation_id]);
+    await exec.query("select pg_advisory_xact_lock_shared(hashtextextended($1,1642))", [job.organisation_id]);
+    const stillClaimed = await exec.query("select 1 from operations.job_outbox where id=$1 and fencing_token=$2", [job.id, job.fencing_token]);
+    if (!stillClaimed.rowCount) {
+      await exec.query("rollback");
+      return true;
+    }
     if (!handler) throw new Error(`Unknown job_type: ${job.job_type}`);
     await handler(exec, job);
     const done = await exec.query(
@@ -153,8 +159,8 @@ export async function transitionIntegrationHealthAndAlert(
   if (!upd.rowCount) return false;
 
   const info = (
-    await c.query<{ org_name: string; int_name: string; source_type: string }>(
-      `select o.name as org_name, i.name as int_name, i.source_type
+    await c.query<{ org_name: string; int_name: string; source_type: string; application_id: string }>(
+      `select o.name as org_name, i.name as int_name, i.source_type, i.application_id
        from core.integrations i
        join core.organisations o on o.id = i.organisation_id
        where i.organisation_id = $1 and i.id = $2 and i.status = 'active'`,
@@ -180,8 +186,11 @@ export async function transitionIntegrationHealthAndAlert(
      left join operations.notification_preferences np on np.user_id = m.user_id
      where m.organisation_id = $1
        and m.status = 'active'
-       and m.role in ('owner','admin','security_manager','developer')`,
-    [opts.orgId],
+       and (m.role in ('owner','admin','security_manager') or (m.role = 'developer' and exists (
+         select 1 from core.application_grants g where g.organisation_id=m.organisation_id
+           and g.membership_id=m.id and g.status='active' and g.application_id=$2
+       )))`,
+    [opts.orgId, info.application_id],
   );
 
   const dayKey = new Date().toISOString().slice(0, 10);

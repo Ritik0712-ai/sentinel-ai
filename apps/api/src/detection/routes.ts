@@ -19,7 +19,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
         known_actors: z.array(z.string().max(200)).max(500).default([]),
         sensitive_resources: z.array(z.string().max(200)).max(500).default([]),
         approved_ips: z.array(z.string().max(64)).max(500).default([]),
-        expected_policies: z.record(z.unknown()).default({}),
+        expected_policies: z.record(z.string(), z.unknown()).default({}),
       }).strict().safeParse(req.body);
       if (!appId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
       if (!(await apps.hasAppAccess(cl, p, appId.data))) throw notFound();
@@ -71,6 +71,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
     scoped(c, req, "incident.manage", async (cl, p) => {
       const b = z.object({ application_id: uuid, environment_id: uuid, title: z.string().min(2).max(200), severity: z.enum(["low", "medium", "high", "critical"]) }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      if (!(await apps.hasAppAccess(cl, p, b.data.application_id))) throw notFound();
       return reply.code(201).send(await inc.createIncident(cl, { orgId: p.orgId, userId: p.userId, appId: b.data.application_id, envId: b.data.environment_id, title: b.data.title, severity: b.data.severity, requestId: req.id }));
     }) });
 
@@ -86,6 +87,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ assignee_id: z.string().min(1), version: z.number().int().positive() }).strict().safeParse(req.body);
       if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
       await inc.assignIncident(cl, { orgId: p.orgId, userId: p.userId, id: id.data, assigneeId: b.data.assignee_id, version: b.data.version, requestId: req.id });
       return { ok: true };
     }) });
@@ -95,6 +97,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ body: z.string().min(1).max(4000) }).strict().safeParse(req.body);
       if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
       return reply.code(201).send(await inc.addComment(cl, { orgId: p.orgId, userId: p.userId, id: id.data, body: b.data.body }));
     }) });
 
@@ -103,6 +106,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ status: z.enum(["resolved", "false_positive", "benign"]).default("resolved"), rationale: z.string().min(3).max(2000), classification: z.string().max(100).optional(), version: z.number().int().positive() }).strict().safeParse(req.body);
       if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
       await inc.transitionIncident(cl, { orgId: p.orgId, userId: p.userId, id: id.data, version: b.data.version, toStatus: b.data.status, rationale: b.data.rationale, classification: b.data.classification, requestId: req.id });
       return { ok: true };
     }) });
@@ -112,6 +116,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ rationale: z.string().min(3).max(2000), version: z.number().int().positive() }).strict().safeParse(req.body);
       if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
       await inc.transitionIncident(cl, { orgId: p.orgId, userId: p.userId, id: id.data, version: b.data.version, toStatus: "triaged", rationale: b.data.rationale, requestId: req.id });
       return { ok: true };
     }) });
@@ -121,6 +126,8 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ source_incident_id: uuid, version: z.number().int().positive() }).strict().safeParse(req.body);
       if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
+      await inc.requireVisibleIncident(cl, p.orgId, b.data.source_incident_id);
       await inc.mergeIncidents(cl, { orgId: p.orgId, userId: p.userId, targetId: id.data, sourceId: b.data.source_incident_id, version: b.data.version, requestId: req.id });
       return { ok: true };
     }) });
@@ -130,6 +137,7 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({ alert_ids: z.array(uuid).min(1), title: z.string().min(2).max(200) }).strict().safeParse(req.body);
       if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
       return reply.code(201).send(await inc.splitIncident(cl, { orgId: p.orgId, userId: p.userId, sourceId: id.data, alertIds: b.data.alert_ids, title: b.data.title, requestId: req.id }));
     }) });
 }

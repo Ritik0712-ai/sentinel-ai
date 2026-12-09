@@ -61,6 +61,9 @@ describe("M5 independent policy (default-deny), provenance, step-up approval, fr
     await analyst.req("POST", "/api/v1/invitations/accept", { token: invToken });
 
     const appId = (await owner.req("POST", `/api/v1/organisations/${orgId}/applications`, { name: "Demo App", criticality: "high" })).json.id;
+    const membersForGrant = (await owner.req("GET", `/api/v1/organisations/${orgId}/members`)).json.members as Array<{ id: string; email: string }>;
+    const memberForGrant = membersForGrant.find((m) => m.email === analyst.email)!;
+    expect((await owner.req("PUT", `/api/v1/organisations/${orgId}/applications/${appId}/grants`, { membershipId: memberForGrant.id, grant: true })).status).toBe(200);
     const envId = (await owner.req("POST", `/api/v1/organisations/${orgId}/applications/${appId}/environments`, { name: "prod", type: "production" })).json.id;
     const intId = (await owner.req("POST", `/api/v1/organisations/${orgId}/integrations`, { application_id: appId, environment_id: envId, name: "SDK", source_type: "typescript_sdk" })).json.id;
     await owner.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret) });
