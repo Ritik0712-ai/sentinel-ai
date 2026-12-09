@@ -1,10 +1,17 @@
 CREATE POLICY maintenance_workspace_scan ON core.organisations FOR SELECT
   USING (status = 'active' AND current_setting('app.maintenance_scan', true) = '1');
 
+-- Set the custom parameter in the function body for managed PostgreSQL roles
+-- that cannot declare it as a CREATE FUNCTION option.
 CREATE FUNCTION core.maintenance_workspaces() RETURNS TABLE (id uuid)
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp SET app.maintenance_scan = '1' AS $$
-  SELECT o.id FROM core.organisations o WHERE o.status = 'active' ORDER BY o.id
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$
+DECLARE previous_scan text := coalesce(current_setting('app.maintenance_scan', true), '');
+BEGIN
+  PERFORM set_config('app.maintenance_scan', '1', true);
+  RETURN QUERY SELECT o.id FROM core.organisations o WHERE o.status = 'active' ORDER BY o.id;
+  PERFORM set_config('app.maintenance_scan', previous_scan, true);
+END
 $$;
 REVOKE ALL ON FUNCTION core.maintenance_workspaces() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION core.maintenance_workspaces() TO sentinel_app;
