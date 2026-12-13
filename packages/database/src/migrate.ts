@@ -1,13 +1,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rootCertificates } from "node:tls";
 import pg from "pg";
 import { loadEnv } from "@sentinel/config";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 const ownerUrl = loadEnv().DATABASE_URL;
 if (!ownerUrl) throw new Error("DATABASE_URL (migration owner) is required to run migrations");
-const client = new pg.Client({ connectionString: ownerUrl });
+const needsTls = /[?&]sslmode=(require|verify-ca|verify-full)/i.test(ownerUrl);
+const client = new pg.Client(
+  needsTls
+    ? { connectionString: ownerUrl.replace(/([?&])sslmode=[^&]+&?/gi, "$1").replace(/[?&]$/, ""), ssl: { rejectUnauthorized: true, ca: [...rootCertificates] } }
+    : { connectionString: ownerUrl },
+);
 await client.connect();
 try {
   await client.query("create table if not exists public._migrations (name text primary key, applied_at timestamptz not null default now())");
