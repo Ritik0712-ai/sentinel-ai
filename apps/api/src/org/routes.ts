@@ -22,6 +22,7 @@ import { registerPlatformRoutes } from "../platform/routes.js";
 import { registerVulnerabilityRoutes } from "../security/vulnerabilities.js";
 import { registerWebSecurityRoutes } from "../security/web-security.js";
 import { registerDlpRoutes } from "../security/dlp.js";
+import { registerThreatIntelRoutes } from "../intelligence/threat-intel.js";
 
 export interface Ctx {
   pool: pg.Pool;
@@ -400,4 +401,5 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   registerVulnerabilityRoutes(app, c, scoped);
   registerWebSecurityRoutes(app, c, scoped);
   registerDlpRoutes(app, c, scoped);
+  registerThreatIntelRoutes(app, c, scoped);
 }

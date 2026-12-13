@@ -1,13 +1,20 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { AppError, notFound } from "../errors.js";
 import { writeAudit } from "../audit.js";
+import * as apps from "../org/apps.js";
 import * as sec from "../org/security.js";
 import { dispatchEmailBatch, prepareWorkspaceNotifications } from "../mail/notifications.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
 
 const uuid = z.string().uuid();
+const SOAR_ACTIONS = ["session.revoke", "account.suspend", "api_key.revoke", "share_link.revoke", "access.restrict", "notification.send"] as const;
+const SOAR_TARGETS = ["demo_session", "user_account", "api_key", "share_link", "access_policy", "notification_channel"] as const;
+
+export function signSoarPayload(secret: string, timestamp: string, nonce: string, body: string): string {
+  return createHmac("sha256", secret).update(`${timestamp}.${nonce}.${body}`).digest("hex");
+}
 const proposalDigest = (a: { action: string; targetType: string; targetId: string; parameters: Record<string, unknown> }) =>
   createHash("sha256").update(JSON.stringify([a.action, a.targetType, a.targetId, a.parameters])).digest("hex");
 
@@ -28,7 +35,7 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
     scoped(c, req, "policy.manage", async (cl, p) => {
       const b = z.object({
         name: z.string().min(2).max(100),
-        allowed_actions: z.array(z.enum(["session.revoke"])).default(["session.revoke"]),
+        allowed_actions: z.array(z.enum(SOAR_ACTIONS)).default(["session.revoke"]),
         require_two_person: z.boolean().default(false),
         approval_ttl_seconds: z.number().int().min(60).max(86400).default(900),
       }).strict().safeParse(req.body);
@@ -49,7 +56,7 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       const id = uuid.safeParse((req.params as { id: string }).id);
       const b = z.object({
         status: z.enum(["active", "disabled"]).optional(),
-        allowed_actions: z.array(z.enum(["session.revoke"])).optional(),
+        allowed_actions: z.array(z.enum(SOAR_ACTIONS)).optional(),
         require_two_person: z.boolean().optional(),
         approval_ttl_seconds: z.number().int().min(60).max(86400).optional(),
       }).strict().safeParse(req.body);
@@ -119,8 +126,8 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
     const out = await scoped(c, req, "response.propose", async (cl, p) => {
       const b = z.object({
         incident_id: uuid,
-        action: z.enum(["session.revoke"]),
-        target_type: z.enum(["demo_session"]),
+        action: z.enum(SOAR_ACTIONS),
+        target_type: z.enum(SOAR_TARGETS),
         target_id: z.string().min(1).max(256),
         parameters: z.record(z.string(), z.unknown()).default({}),
       }).strict().safeParse(req.body);
@@ -277,5 +284,46 @@ export function registerGovernanceRoutes(app: FastifyInstance, c: Ctx, scoped: S
       if (!r.rowCount) throw new AppError(409, "stale_proposal", "Stale version");
       await cl.query("insert into governance.response_approvals (organisation_id,proposal_id,proposal_version,proposal_digest,approver_id,decision,reason,step_up_verified) values ($1,$2,$3,$4,$5,'changes_requested',$6,false)", [p.orgId, id.data, b.data.version, r.rows[0].digest, p.userId, b.data.reason]);
       return { status: "proposed", version: r.rows[0].version };
+    }) });
+
+  // R2.6 Scoped SOAR Response Adapters (HMAC-signed, never auto-executes in hosted beta)
+  app.route({ method: "GET", url: `${O}/:orgId/response-adapters`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async (cl, p) => {
+      const r = await cl.query<{ id: string; application_id: string; name: string; adapter_type: string; supported_actions: string[]; endpoint_url: string | null; rollback_supported: boolean; enabled: boolean }>(
+        `select id, application_id, name, adapter_type, supported_actions, endpoint_url, rollback_supported, enabled
+         from governance.response_adapters where organisation_id=$1 order by created_at desc`,
+        [p.orgId],
+      );
+      const visible = [];
+      for (const row of r.rows) if (await apps.hasAppAccess(cl, p, row.application_id)) visible.push(row);
+      return { adapters: visible, execution_enabled: c.env?.RESPONSE_EXECUTION_ENABLED ?? false };
+    }) });
+
+  app.route({ method: "POST", url: `${O}/:orgId/response-adapters`, config: { access: "policy.manage" }, handler: async (req, reply) =>
+    scoped(c, req, "policy.manage", async (cl, p) => {
+      const b = z.object({
+        application_id: uuid,
+        name: z.string().min(2).max(120),
+        adapter_type: z.enum(["demo_local", "webhook_hmac", "notification_only"]),
+        supported_actions: z.array(z.enum(SOAR_ACTIONS)).min(1),
+        endpoint_url: z.string().url().max(300).optional().nullable(),
+        rollback_supported: z.boolean().default(false),
+      }).strict().safeParse(req.body);
+      if (!b.success) throw new AppError(400, "invalid_body", "Invalid response adapter configuration");
+      if (!(await apps.hasAppAccess(cl, p, b.data.application_id))) throw notFound();
+      const rawSecret = `snt_soar_${randomBytes(24).toString("hex")}`;
+      const secretHash = createHash("sha256").update(rawSecret).digest("hex");
+      const ins = (await cl.query(
+        `insert into governance.response_adapters
+           (organisation_id,application_id,name,adapter_type,supported_actions,endpoint_url,signing_secret_hash,rollback_supported,created_by)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         returning id, application_id, name, adapter_type, supported_actions, rollback_supported, enabled`,
+        [p.orgId, b.data.application_id, b.data.name, b.data.adapter_type, b.data.supported_actions, b.data.endpoint_url ?? null, secretHash, b.data.rollback_supported, p.userId],
+      )).rows[0];
+      await writeAudit(cl, {
+        orgId: p.orgId, actorId: p.userId, action: "response_adapter.create", targetType: "response_adapter", targetId: ins.id,
+        result: "success", requestId: req.id, metadata: { adapter_type: b.data.adapter_type },
+      });
+      return reply.code(201).send({ ...ins, signing_secret: rawSecret });
     }) });
 }
