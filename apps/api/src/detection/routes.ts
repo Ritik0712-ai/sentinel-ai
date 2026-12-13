@@ -121,6 +121,29 @@ export function registerDetectionRoutes(app: FastifyInstance, c: Ctx, scoped: Sc
       return { ok: true };
     }) });
 
+  app.route({ method: "PATCH", url: `${O}/:orgId/incidents/:id/indicator`, config: { access: "incident.manage" }, handler: async (req) =>
+    scoped(c, req, "incident.manage", async (cl, p) => {
+      const id = uuid.safeParse((req.params as { id: string }).id);
+      const b = z.object({
+        indicator_kind: z.enum(["suspicious_indicator", "confirmed_attack"]),
+        confidence: z.enum(["low", "medium", "high"]).optional(),
+      }).strict().safeParse(req.body);
+      if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      await inc.requireVisibleIncident(cl, p.orgId, id.data);
+      return inc.updateIncidentIndicator(cl, { orgId: p.orgId, userId: p.userId, id: id.data, indicatorKind: b.data.indicator_kind, confidence: b.data.confidence, requestId: req.id });
+    }) });
+
+  app.route({ method: "GET", url: `${O}/:orgId/analytics/baselines`, config: { access: "incident.read" }, handler: async (req) =>
+    scoped(c, req, "incident.read", async (cl, p) => {
+      const anom = (req.query as { anomalous_only?: string }).anomalous_only === "true";
+      const rows = await inc.listBehaviourBaselines(cl, p.orgId, anom);
+      const visible = [];
+      for (const row of rows) {
+        if (await apps.hasAppAccess(cl, p, row.application_id)) visible.push(row);
+      }
+      return { baselines: visible };
+    }) });
+
   app.route({ method: "POST", url: `${O}/:orgId/incidents/:id/merge`, config: { access: "incident.manage" }, handler: async (req) =>
     scoped(c, req, "incident.manage", async (cl, p) => {
       const id = uuid.safeParse((req.params as { id: string }).id);

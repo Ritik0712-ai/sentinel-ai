@@ -7,11 +7,13 @@ export default function RulesPage({ params }: { params: Promise<{ orgId: string 
   const { orgId } = use(params);
   const base = `/api/v1/organisations/${orgId}`;
   const [rules, setRules] = useState<any[]>([]);
+  const [baselines, setBaselines] = useState<any[]>([]);
+  const [anomOnly, setAnomOnly] = useState(false);
   const [envs, setEnvs] = useState<any[]>([]);
   const [envId, setEnvId] = useState("");
   const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
 
-  async function load(selectedEnv?: string) {
+  async function load(selectedEnv?: string, onlyAnom = anomOnly) {
     const apps = (await api("GET", `${base}/applications`)).data?.applications ?? [];
     const allEnvs: any[] = [];
     for (const a of apps) {
@@ -21,9 +23,13 @@ export default function RulesPage({ params }: { params: Promise<{ orgId: string 
     setEnvs(allEnvs);
     const eid = selectedEnv ?? envId ?? allEnvs[0]?.id ?? "";
     if (eid && !envId) setEnvId(eid);
-    const rr = await api("GET", eid ? `${base}/rules?environment_id=${eid}` : `${base}/rules`);
+    const [rr, br] = await Promise.all([
+      api("GET", eid ? `${base}/rules?environment_id=${eid}` : `${base}/rules`),
+      api("GET", `${base}/analytics/baselines${onlyAnom ? "?anomalous_only=true" : ""}`),
+    ]);
     if (rr.status === 401) { location.href = "/signin"; return; }
     setRules(rr.data?.rules ?? []);
+    setBaselines(br.data?.baselines ?? []);
   }
   useEffect(() => { load(); }, []);
 
@@ -38,7 +44,8 @@ export default function RulesPage({ params }: { params: Promise<{ orgId: string 
 
   return (
     <AppShell orgId={orgId}>
-      <h1>Detection Rules &amp; Context</h1>
+      <h1>Detection Rules &amp; Behavioural Analytics (UEBA)</h1>
+      <p className="mut">22 configurable rules mapped to OWASP API Security Top 10 and MITRE ATT&amp;CK, plus per-application Welford statistical actor baselines (identities are never correlated across apps without mapping).</p>
       <p role="status" className="okm">{msg}</p><p role="alert" className="err">{err}</p>
       {envs.length > 0 && <div className="card">
         <label htmlFor="envsel">Environment</label>
@@ -52,10 +59,55 @@ export default function RulesPage({ params }: { params: Promise<{ orgId: string 
         <div><label htmlFor="sev">Severity</label><select id="sev" name="severity"><option>low</option><option value="medium">medium</option><option>high</option><option>critical</option></select></div>
         <button>Save rule config</button>
       </div></form>}
-      <div className="card">
-        <table><thead><tr><th>ID</th><th>Name</th><th>Severity</th><th>Threshold</th><th>Window (m)</th></tr></thead><tbody>
-          {rules.map((r) => <tr key={r.rule_id ?? r.id}><td><code>{r.rule_id ?? r.id}</code></td><td>{r.name}</td><td><span className="badge">{r.severity ?? r.default_severity}</span></td><td>{r.threshold ?? r.default_threshold}</td><td>{r.window_minutes}</td></tr>)}
+      <div className="card" style={{ overflowX: "auto" }}>
+        <h2 style={{ marginTop: 0 }}>Detection Rule Catalogue ({rules.length})</h2>
+        <table><thead><tr><th>ID</th><th>Category</th><th>Name</th><th>OWASP API / MITRE ATT&amp;CK</th><th>Severity</th><th>Threshold</th><th>Window (m)</th></tr></thead><tbody>
+          {rules.map((r) => (
+            <tr key={r.rule_id ?? r.id}>
+              <td><code>{r.rule_id ?? r.id}</code></td>
+              <td><span className="badge">{r.category ?? "core"}</span></td>
+              <td><strong>{r.name}</strong><div className="mut" style={{ fontSize: 12 }}>{r.description}</div></td>
+              <td style={{ fontSize: 12 }}>
+                {r.owasp_api_ref && <div><code>{r.owasp_api_ref}</code></div>}
+                {r.mitre_attack_ref && <div className="mut">{r.mitre_attack_ref}</div>}
+              </td>
+              <td><span className="badge">{r.severity ?? r.default_severity}</span></td>
+              <td>{r.threshold ?? r.default_threshold}</td>
+              <td>{r.window_minutes}</td>
+            </tr>
+          ))}
         </tbody></table>
+      </div>
+      <div className="card" style={{ overflowX: "auto", marginTop: 16 }}>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <h2 style={{ margin: 0 }}>Behavioural Analytics Baselines ({baselines.length})</h2>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, margin: 0, cursor: "pointer" }}>
+            <input type="checkbox" checked={anomOnly} onChange={(e) => { setAnomOnly(e.target.checked); load(envId, e.target.checked); }} style={{ width: "auto" }} />
+            Anomalies only (z ≥ 3.0)
+          </label>
+        </div>
+        {baselines.length === 0 ? (
+          <p className="mut">No actor behavioural baselines recorded yet. Baselines build automatically as per-application telemetry arrives.</p>
+        ) : (
+          <table>
+            <thead><tr><th>Application</th><th>Actor</th><th>Event Type</th><th>Samples</th><th>Mean / hr</th><th>StdDev</th><th>Last Hr</th><th>Z-Score</th><th>Status</th></tr></thead>
+            <tbody>
+              {baselines.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.application_name}</td>
+                  <td><code>{b.actor_id}</code></td>
+                  <td><code>{b.event_type}</code></td>
+                  <td>{b.sample_count}</td>
+                  <td>{Number(b.mean_hourly_rate).toFixed(2)}</td>
+                  <td>{Number(b.stddev_hourly_rate).toFixed(2)}</td>
+                  <td>{b.last_hourly_count}</td>
+                  <td><strong>{Number(b.last_z_score).toFixed(2)}</strong></td>
+                  <td><span className="badge" style={b.is_anomalous ? { borderColor: "var(--bad)", color: "var(--bad)" } : undefined}>{b.is_anomalous ? "anomalous" : "baseline"}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </AppShell>
   );

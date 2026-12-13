@@ -185,6 +185,66 @@ export async function evaluateEventRules(c: pg.PoolClient, eventId: string, orgI
           }
         }
         break;
+      case "RULE-16":
+        if (ev.event_type === "api.abnormal_volume" || ev.event_type === "api.suspicious_pattern") {
+          const ids = await countRecent(c, ev, ["api.abnormal_volume", "api.suspicious_pattern"], cfg.window_minutes);
+          if (ids.length >= cfg.threshold) {
+            matchedIds = ids; title = `API abuse / suspicious pattern (${ids.length} events) for ${ev.actor_id ?? "source"}`;
+          }
+        }
+        break;
+      case "RULE-17":
+        if (ev.event_type === "api.restricted_endpoint_access") {
+          const ids = await countRecent(c, ev, ["api.restricted_endpoint_access"], cfg.window_minutes);
+          if (ids.length >= cfg.threshold) {
+            matchedIds = ids; title = `Repeated restricted endpoint probing (${ids.length}) by ${ev.actor_id ?? "unknown"}`;
+          }
+        }
+        break;
+      case "RULE-18":
+        if (ev.event_type === "api.error_spike") {
+          const ids = await countRecent(c, ev, ["api.error_spike"], cfg.window_minutes);
+          if (ids.length >= cfg.threshold) {
+            matchedIds = ids; title = `Unexpected HTTP error spike (${ids.length} reports) on ${ev.resource_id ?? "API"}`;
+          }
+        }
+        break;
+      case "RULE-19":
+        if (ev.event_type === "api.resource_consumption") {
+          const ids = await countRecent(c, ev, ["api.resource_consumption"], cfg.window_minutes);
+          if (ids.length >= cfg.threshold) {
+            matchedIds = ids; title = `Abnormal API resource consumption by ${ev.actor_id ?? "unknown"}`;
+          }
+        }
+        break;
+      case "RULE-20":
+        if (ev.event_type === "resource.downloaded" && ev.actor_id) {
+          const ids = await countRecent(c, ev, ["resource.downloaded"], cfg.window_minutes);
+          if (ids.length >= cfg.threshold) {
+            matchedIds = ids; title = `Suspicious bulk file downloads (${ids.length} files) by ${ev.actor_id}`;
+          }
+        }
+        break;
+      case "RULE-21":
+        if (ev.event_type === "resource.public_shared" || ev.event_type === "resource.sharing_changed") {
+          const vis = String(ev.attributes?.new_visibility ?? ev.attributes?.visibility ?? "").toLowerCase();
+          const cls = String(ev.attributes?.classification ?? "").toLowerCase();
+          if (ev.event_type === "resource.public_shared" || vis === "public" || cls === "confidential" || cls === "restricted") {
+            const ids = await countRecent(c, ev, ["resource.public_shared", "resource.sharing_changed"], cfg.window_minutes);
+            if (ids.length >= cfg.threshold) {
+              matchedIds = ids; title = `Unusual public sharing on ${ev.resource_id ?? "resource"} by ${ev.actor_id ?? "unknown"}`;
+            }
+          }
+        }
+        break;
+      case "RULE-22":
+        if (ev.event_type === "resource.deleted" && ev.actor_id) {
+          const ids = await countRecent(c, ev, ["resource.deleted"], cfg.window_minutes);
+          if (ids.length >= cfg.threshold) {
+            matchedIds = ids; title = `Suspicious destructive deletions (${ids.length} items) by ${ev.actor_id}`;
+          }
+        }
+        break;
     }
 
     if (!matchedIds) continue;
@@ -219,6 +279,68 @@ export async function evaluateEventRules(c: pg.PoolClient, eventId: string, orgI
       });
     }
   }
+
+  // Lightweight per-application statistical UEBA baseline update (Welford rolling mean/stddev; never cross-app)
+  if (ev.actor_id) {
+    await updateBehaviourBaseline(c, ev, bucket);
+  }
+}
+
+async function updateBehaviourBaseline(c: pg.PoolClient, ev: EventRow, bucket: string): Promise<void> {
+  const actorId = ev.actor_id;
+  if (!actorId) return;
+  const cntRes = await c.query<{ n: number }>(
+    `select count(*)::int as n from telemetry.security_events
+     where organisation_id=$1 and application_id=$2 and environment_id=$3
+       and actor_id=$4 and event_type=$5
+       and occurred_at >= ($6::timestamptz - interval '60 minutes')
+       and occurred_at <= $6::timestamptz`,
+    [ev.organisation_id, ev.application_id, ev.environment_id, actorId, ev.event_type, ev.occurred_at],
+  );
+  const currentCount = cntRes.rows[0]?.n ?? 1;
+
+  const curRes = await c.query<{
+    id: string; sample_count: number; mean_hourly_rate: number; m2: number; last_bucket: string | null;
+  }>(
+    `select id, sample_count, mean_hourly_rate, m2, last_bucket
+     from incidents.behaviour_baselines
+     where organisation_id=$1 and application_id=$2 and environment_id=$3 and actor_id=$4 and event_type=$5`,
+    [ev.organisation_id, ev.application_id, ev.environment_id, actorId, ev.event_type],
+  );
+  const prev = curRes.rows[0];
+
+  if (!prev) {
+    await c.query(
+      `insert into incidents.behaviour_baselines
+       (organisation_id,application_id,environment_id,actor_id,event_type,sample_count,mean_hourly_rate,m2,stddev_hourly_rate,last_hourly_count,last_z_score,is_anomalous,last_bucket,last_observed_at)
+       values ($1,$2,$3,$4,$5,1,$6::double precision,0,0,$6::integer,0,false,$7,now())
+       on conflict (organisation_id,application_id,environment_id,actor_id,event_type) do nothing`,
+      [ev.organisation_id, ev.application_id, ev.environment_id, actorId, ev.event_type, currentCount, bucket],
+    );
+    return;
+  }
+
+  let sampleCount = prev.sample_count;
+  let mean = prev.mean_hourly_rate;
+  let m2 = prev.m2;
+  if (prev.last_bucket !== bucket) {
+    sampleCount += 1;
+    const delta = currentCount - mean;
+    mean += delta / sampleCount;
+    m2 += delta * (currentCount - mean);
+  }
+  const variance = sampleCount > 1 ? m2 / (sampleCount - 1) : 0;
+  const stddev = Math.sqrt(Math.max(0, variance));
+  const zScore = stddev > 0.5 ? Number(((currentCount - mean) / stddev).toFixed(2)) : (sampleCount >= 5 && currentCount >= Math.max(5, mean * 3) ? 3.5 : 0);
+  const isAnomalous = sampleCount >= 5 && currentCount >= 5 && zScore >= 3.0;
+
+  await c.query(
+    `update incidents.behaviour_baselines
+     set sample_count=$2, mean_hourly_rate=$3, m2=$4, stddev_hourly_rate=$5,
+         last_hourly_count=$6, last_z_score=$7, is_anomalous=$8, last_bucket=$9, last_observed_at=now()
+     where id=$1`,
+    [prev.id, sampleCount, Number(mean.toFixed(3)), Number(m2.toFixed(3)), Number(stddev.toFixed(3)), currentCount, zScore, isAnomalous, bucket],
+  );
 }
 
 async function enqueueCriticalIncidentNotifications(
@@ -310,19 +432,22 @@ async function correlateAlertToIncident(c: pg.PoolClient, a: { orgId: string; ap
     incId = existing.rows[0].id;
     incTitle = existing.rows[0].title;
     const nextSev = maxSev(existing.rows[0].severity, a.severity);
-    if (nextSev !== existing.rows[0].severity) {
-      await c.query("update incidents.incidents set severity=$2, version=version+1, updated_at=now() where id=$1", [incId, nextSev]);
-      if (nextSev === "critical") becameCritical = true;
-    }
+    // Multiple correlated alerts on the same incident raise confidence to high
+    await c.query(
+      "update incidents.incidents set severity=$2, confidence='high', version=version+1, updated_at=now() where id=$1",
+      [incId, nextSev],
+    );
+    if (nextSev !== existing.rows[0].severity && nextSev === "critical") becameCritical = true;
   } else {
+    const initConf = ["RULE-02", "RULE-13", "RULE-14"].includes(a.ruleId) ? "high" : (a.severity === "high" || a.severity === "critical" ? "medium" : "low");
     const ins = await c.query<{ id: string; xmax: string }>(
-      `insert into incidents.incidents (organisation_id,application_id,environment_id,correlation_key,title,severity,status)
-       values ($1,$2,$3,$4,$5,$6,'detected')
+      `insert into incidents.incidents (organisation_id,application_id,environment_id,correlation_key,title,severity,confidence,indicator_kind,status)
+       values ($1,$2,$3,$4,$5,$6,$7,'suspicious_indicator','detected')
        on conflict (organisation_id, environment_id, correlation_key)
        where correlation_key is not null and status not in ('resolved','false_positive','benign')
        do update set updated_at=now()
        returning id, xmax::text`,
-      [a.orgId, a.appId, a.envId, a.corrKey, a.title, a.severity]);
+      [a.orgId, a.appId, a.envId, a.corrKey, a.title, a.severity, initConf]);
     incId = ins.rows[0]!.id;
     if (ins.rows[0]!.xmax === "0" && a.severity === "critical") becameCritical = true;
     await c.query(

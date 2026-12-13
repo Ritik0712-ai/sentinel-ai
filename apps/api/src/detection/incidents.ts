@@ -19,9 +19,9 @@ export async function upsertContext(c: pg.PoolClient, a: {
 }
 
 export async function listRules(c: pg.PoolClient, orgId: string, envId?: string) {
-  if (!envId) return (await c.query("select id, version, name, description, default_severity, default_threshold, window_minutes from incidents.detection_rules order by id")).rows;
+  if (!envId) return (await c.query("select id, version, name, description, category, owasp_api_ref, mitre_attack_ref, default_severity, default_threshold, window_minutes from incidents.detection_rules order by id")).rows;
   return (await c.query(
-    `select dr.id as rule_id, dr.name, dr.description, rc.id as config_id,
+    `select dr.id as rule_id, dr.name, dr.description, dr.category, dr.owasp_api_ref, dr.mitre_attack_ref, rc.id as config_id,
             coalesce(rc.version, dr.version) as version, coalesce(rc.enabled, true) as enabled,
             coalesce(rc.severity, dr.default_severity) as severity,
             coalesce(rc.threshold, dr.default_threshold) as threshold,
@@ -70,9 +70,42 @@ export async function listAlerts(c: pg.PoolClient, orgId: string) {
 
 export async function listIncidents(c: pg.PoolClient, orgId: string, status?: string) {
   const q = status
-    ? "select id, application_id, environment_id, title, severity, status, assignee_id, version, created_at, updated_at from incidents.incidents where organisation_id=$1 and status=$2 order by updated_at desc limit 100"
-    : "select id, application_id, environment_id, title, severity, status, assignee_id, version, created_at, updated_at from incidents.incidents where organisation_id=$1 order by updated_at desc limit 100";
+    ? "select id, application_id, environment_id, title, severity, confidence, indicator_kind, status, assignee_id, version, created_at, updated_at from incidents.incidents where organisation_id=$1 and status=$2 order by updated_at desc limit 100"
+    : "select id, application_id, environment_id, title, severity, confidence, indicator_kind, status, assignee_id, version, created_at, updated_at from incidents.incidents where organisation_id=$1 order by updated_at desc limit 100";
   return (await c.query(q, status ? [orgId, status] : [orgId])).rows;
+}
+
+export async function updateIncidentIndicator(c: pg.PoolClient, a: {
+  orgId: string; userId: string; id: string; indicatorKind: "suspicious_indicator" | "confirmed_attack"; confidence?: "low" | "medium" | "high"; requestId?: string;
+}) {
+  const r = await c.query(
+    `update incidents.incidents
+     set indicator_kind = $3, confidence = coalesce($4, confidence), version = version + 1, updated_at = now()
+     where organisation_id = $1 and id = $2
+     returning id, indicator_kind, confidence, version`,
+    [a.orgId, a.id, a.indicatorKind, a.confidence ?? null],
+  );
+  if (!r.rows[0]) throw notFound();
+  await writeAudit(c, {
+    orgId: a.orgId, actorId: a.userId, action: "incident.classify_indicator", targetType: "incident", targetId: a.id,
+    result: "success", requestId: a.requestId, metadata: { indicator_kind: a.indicatorKind, confidence: r.rows[0].confidence },
+  });
+  return r.rows[0];
+}
+
+export async function listBehaviourBaselines(c: pg.PoolClient, orgId: string, anomalousOnly = false) {
+  const where = anomalousOnly ? "b.organisation_id=$1 and b.is_anomalous=true" : "b.organisation_id=$1";
+  return (await c.query(
+    `select b.id, b.application_id, a.name as application_name, b.environment_id, b.actor_id, b.event_type,
+            b.sample_count, b.mean_hourly_rate, b.stddev_hourly_rate, b.last_hourly_count, b.last_z_score,
+            b.is_anomalous, b.last_observed_at
+     from incidents.behaviour_baselines b
+     join core.applications a on a.organisation_id=b.organisation_id and a.id=b.application_id
+     where ${where}
+     order by b.is_anomalous desc, abs(b.last_z_score) desc, b.last_observed_at desc
+     limit 100`,
+    [orgId],
+  )).rows;
 }
 
 export async function getIncident(c: pg.PoolClient, orgId: string, id: string) {
