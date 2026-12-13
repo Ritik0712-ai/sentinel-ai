@@ -20,6 +20,7 @@ import { registerGovernanceRoutes } from "../governance/routes.js";
 import { registerOperationsRoutes } from "../operations/routes.js";
 import { registerPlatformRoutes } from "../platform/routes.js";
 import { registerVulnerabilityRoutes } from "../security/vulnerabilities.js";
+import { registerWebSecurityRoutes } from "../security/web-security.js";
 
 export interface Ctx {
   pool: pg.Pool;
@@ -396,4 +397,5 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   registerOperationsRoutes(app, c, scoped, requireUser);
   registerPlatformRoutes(app, c, requireUser);
   registerVulnerabilityRoutes(app, c, scoped);
+  registerWebSecurityRoutes(app, c, scoped);
 }
