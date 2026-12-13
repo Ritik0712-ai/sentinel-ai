@@ -30,6 +30,7 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
     { href: `${base}/integrations`, label: "Integrations" },
     { href: `${base}/events`, label: "Event Explorer" },
     { href: `${base}/rules`, label: "Rules & Analytics" },
+    { href: `${base}/vulnerabilities`, label: "Vulnerabilities" },
     { href: `${base}/knowledge`, label: "Knowledge Base" },
     { href: `${base}/responses`, label: "Response Centre" },
     { href: `${base}/reports`, label: "Reports & Retention" },
