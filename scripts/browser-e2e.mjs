@@ -117,19 +117,19 @@ try {
   await page.getByText(/Report ready:/i).waitFor();
 
   // 7b. Navigate dedicated sidebar pages + check responsive layout (375px mobile)
-  await page.getByRole("link", { name: "Events" }).click();
+  await page.getByRole("link", { name: "Event Explorer" }).click();
   await page.getByRole("heading", { name: "Event Explorer" }).waitFor();
-  await page.getByRole("link", { name: "Rules & Context" }).click();
+  await page.getByRole("link", { name: "Rules & Analytics" }).click();
   await page.getByRole("heading", { name: /Detection Rules/i }).waitFor();
-  await page.getByRole("link", { name: "Knowledge RAG" }).click();
+  await page.getByRole("link", { name: "Knowledge Base" }).click();
   await page.getByRole("heading", { name: /Security Knowledge/i }).waitFor();
-  await page.getByRole("link", { name: "Responses & Policy" }).click();
+  await page.getByRole("link", { name: "Response Centre" }).click();
   await page.getByRole("heading", { name: /Responses, Policies/i }).waitFor();
   await page.getByRole("link", { name: "Reports & Retention" }).click();
   await page.getByRole("heading", { name: /Reports, Usage/i }).waitFor();
 
   // 7c. Dedicated AI Copilot E2E: sidebar entry, suggested question, streaming answer, citation drawer, reload persistence, rename & 375px mobile
-  await page.getByRole("link", { name: /AI Copilot/i }).click();
+  await page.getByRole("link", { name: /AI Security Analyst|AI Copilot/i }).click();
   await page.waitForURL("**/copilot");
   await page.getByRole("heading", { name: /Organisation-Aware Security Intelligence/i }).waitFor();
   await page.getByRole("button", { name: /Summarise my organisation's current security posture/i }).click();
