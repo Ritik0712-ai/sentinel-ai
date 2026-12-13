@@ -35,6 +35,7 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
   app.route({ method: "GET", url: `${O}/:orgId/integrations/templates`, config: { access: "application.read" }, handler: async (req) =>
     scoped(c, req, "application.read", async () => ({
       ingest_endpoint: `${c.baseUrl.replace(/\/+$/, "")}/api/v1/ingest/events`,
+      production_monitoring_enabled: c.env?.PRODUCTION_MONITORING_ENABLED ?? true,
       templates: buildIntegrationTemplates(c.baseUrl),
       event_catalog: EVENT_CATALOG,
     })) });
@@ -44,11 +45,47 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
       const b = z.object({
         application_id: uuid, environment_id: uuid, name: z.string().min(2).max(80),
         source_type: z.enum(["typescript_sdk", "express", "nextjs", "spring_boot", "fastapi", "django", "rest_api", "webhook"]),
+        monitoring_mode: z.enum(["TEST", "STAGING", "PRODUCTION"]).default("TEST"),
+        daily_event_quota: z.number().int().min(10).max(1000000).default(5000),
+        low_risk_sample_rate: z.number().min(0).max(1).default(1.0),
+        retention_days: z.number().int().min(7).max(365).default(30),
       }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
+      if (b.data.monitoring_mode === "PRODUCTION" && c.env && !c.env.PRODUCTION_MONITORING_ENABLED) {
+        throw new AppError(403, "production_monitoring_disabled_hosted", "PRODUCTION monitoring mode is disabled in the restricted hosted beta until explicitly authorised and security-reviewed. Use TEST or STAGING mode.");
+      }
       if (!(await apps.hasAppAccess(cl, p, b.data.application_id))) throw notFound();
-      const res = await svc.createIntegration(cl, { orgId: p.orgId, userId: p.userId, appId: b.data.application_id, envId: b.data.environment_id, name: b.data.name, sourceType: b.data.source_type, requestId: req.id });
+      const res = await svc.createIntegration(cl, {
+        orgId: p.orgId, userId: p.userId, appId: b.data.application_id, envId: b.data.environment_id,
+        name: b.data.name, sourceType: b.data.source_type,
+        monitoringMode: b.data.monitoring_mode, dailyEventQuota: b.data.daily_event_quota,
+        lowRiskSampleRate: b.data.low_risk_sample_rate, retentionDays: b.data.retention_days,
+        requestId: req.id,
+      });
       return reply.code(201).send(res);
+    }) });
+
+  app.route({ method: "PATCH", url: `${O}/:orgId/integrations/:id/monitoring`, config: { access: "application.manage" }, handler: async (req) =>
+    scoped(c, req, "application.manage", async (cl, p) => {
+      const id = uuid.safeParse((req.params as { id: string }).id);
+      const b = z.object({
+        monitoring_mode: z.enum(["TEST", "STAGING", "PRODUCTION"]).optional(),
+        daily_event_quota: z.number().int().min(10).max(1000000).optional(),
+        low_risk_sample_rate: z.number().min(0).max(1).optional(),
+        retention_days: z.number().int().min(7).max(365).optional(),
+      }).strict().safeParse(req.body);
+      if (!id.success || !b.success) throw new AppError(400, "invalid_body", "Invalid monitoring configuration");
+      if (b.data.monitoring_mode === "PRODUCTION" && c.env && !c.env.PRODUCTION_MONITORING_ENABLED) {
+        throw new AppError(403, "production_monitoring_disabled_hosted", "PRODUCTION monitoring mode is disabled in the restricted hosted beta until explicitly authorised and security-reviewed.");
+      }
+      const cur = await cl.query<{ application_id: string }>("select application_id from core.integrations where organisation_id=$1 and id=$2", [p.orgId, id.data]);
+      if (!cur.rows[0] || !(await apps.hasAppAccess(cl, p, cur.rows[0].application_id))) throw notFound();
+      return svc.updateIntegrationMonitoring(cl, {
+        orgId: p.orgId, userId: p.userId, integrationId: id.data,
+        monitoringMode: b.data.monitoring_mode, dailyEventQuota: b.data.daily_event_quota,
+        lowRiskSampleRate: b.data.low_risk_sample_rate, retentionDays: b.data.retention_days,
+        requestId: req.id,
+      });
     }) });
 
   app.route({ method: "POST", url: `${O}/:orgId/integrations/:id/test-event`, config: { access: "application.manage" }, handler: async (req, reply) => {
@@ -125,6 +162,9 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
 
   app.route({ method: "POST", url: "/api/v1/ingest/events", config: { access: "machine_ingest" }, handler: async (req, reply) => {
     const p = await requireIngestPrincipal(c, req);
+    if (p.monitoringMode === "PRODUCTION" && c.env && !c.env.PRODUCTION_MONITORING_ENABLED) {
+      throw new AppError(403, "production_monitoring_disabled_hosted", "PRODUCTION monitoring mode is disabled in the restricted hosted beta.");
+    }
     const parsed = ingestBatchSchema.safeParse(req.body);
     if (!parsed.success) {
       const rawEvents = (req.body as { events?: unknown[] } | null)?.events;

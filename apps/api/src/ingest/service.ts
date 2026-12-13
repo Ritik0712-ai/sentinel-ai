@@ -3,30 +3,84 @@ import type pg from "pg";
 import { AppError, notFound } from "../errors.js";
 import { writeAudit } from "../audit.js";
 import { withTenant } from "../db.js";
-import { canonicalDigest, redactAttributes, type IngestEvent } from "./schema.js";
+import { canonicalDigest, redactAttributes, sanitizeActorId, type IngestEvent } from "./schema.js";
+
+export type MonitoringMode = "TEST" | "STAGING" | "PRODUCTION";
 
 export const keyDigest = (k: string) => createHash("sha256").update(k).digest("hex");
 
-export async function createIntegration(c: pg.PoolClient, a: { orgId: string; userId: string; appId: string; envId: string; name: string; sourceType: string; requestId?: string }) {
+export async function createIntegration(
+  c: pg.PoolClient,
+  a: {
+    orgId: string; userId: string; appId: string; envId: string; name: string; sourceType: string;
+    monitoringMode?: MonitoringMode; dailyEventQuota?: number; lowRiskSampleRate?: number; retentionDays?: number;
+    requestId?: string;
+  },
+) {
   const envCheck = await c.query("select 1 from core.environments where organisation_id=$1 and application_id=$2 and id=$3", [a.orgId, a.appId, a.envId]);
   if (!envCheck.rowCount) throw notFound();
   const r = await c.query(
-    "insert into core.integrations (organisation_id,application_id,environment_id,name,source_type,created_by) values ($1,$2,$3,$4,$5,$6) returning id, name, source_type, status",
-    [a.orgId, a.appId, a.envId, a.name, a.sourceType, a.userId]);
+    `insert into core.integrations
+       (organisation_id,application_id,environment_id,name,source_type,monitoring_mode,daily_event_quota,low_risk_sample_rate,retention_days,created_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+     returning id, name, source_type, status, monitoring_mode, daily_event_quota, low_risk_sample_rate, retention_days`,
+    [
+      a.orgId, a.appId, a.envId, a.name, a.sourceType,
+      a.monitoringMode ?? "TEST", a.dailyEventQuota ?? 5000, a.lowRiskSampleRate ?? 1.0, a.retentionDays ?? 30,
+      a.userId,
+    ]);
   const int = r.rows[0];
   await c.query("insert into core.integration_health (integration_id,organisation_id) values ($1,$2)", [int.id, a.orgId]);
-  await writeAudit(c, { orgId: a.orgId, actorId: a.userId, action: "integration.create", targetType: "integration", targetId: int.id, result: "success", requestId: a.requestId });
+  await writeAudit(c, {
+    orgId: a.orgId, actorId: a.userId, action: "integration.create", targetType: "integration", targetId: int.id,
+    result: "success", requestId: a.requestId, metadata: { monitoring_mode: int.monitoring_mode, source_type: a.sourceType },
+  });
   return int;
+}
+
+export async function updateIntegrationMonitoring(
+  c: pg.PoolClient,
+  a: {
+    orgId: string; userId: string; integrationId: string;
+    monitoringMode?: MonitoringMode; dailyEventQuota?: number; lowRiskSampleRate?: number; retentionDays?: number;
+    requestId?: string;
+  },
+) {
+  const r = await c.query(
+    `update core.integrations
+     set monitoring_mode = coalesce($3, monitoring_mode),
+         daily_event_quota = coalesce($4, daily_event_quota),
+         low_risk_sample_rate = coalesce($5, low_risk_sample_rate),
+         retention_days = coalesce($6, retention_days),
+         updated_at = now()
+     where organisation_id = $1 and id = $2
+     returning id, application_id, name, source_type, status, monitoring_mode, daily_event_quota, low_risk_sample_rate, retention_days`,
+    [a.orgId, a.integrationId, a.monitoringMode ?? null, a.dailyEventQuota ?? null, a.lowRiskSampleRate ?? null, a.retentionDays ?? null],
+  );
+  if (!r.rows[0]) throw notFound();
+  await writeAudit(c, {
+    orgId: a.orgId, actorId: a.userId, action: "integration.monitoring_update", targetType: "integration", targetId: a.integrationId,
+    result: "success", requestId: a.requestId,
+    metadata: {
+      monitoring_mode: r.rows[0].monitoring_mode,
+      daily_event_quota: r.rows[0].daily_event_quota,
+      low_risk_sample_rate: r.rows[0].low_risk_sample_rate,
+      retention_days: r.rows[0].retention_days,
+    },
+  });
+  return r.rows[0];
 }
 
 export async function listIntegrations(c: pg.PoolClient, orgId: string, appId?: string) {
   const q = appId
     ? `select i.id,i.application_id,i.environment_id,i.name,i.source_type,i.status,
+              i.monitoring_mode,i.daily_event_quota,i.low_risk_sample_rate,i.retention_days,
               h.state as health_state,h.events_accepted,h.events_rejected,h.last_receipt_at,
               h.last_heartbeat_at,h.last_rejected_at,h.last_rejection_reason,h.last_event_type
        from core.integrations i left join core.integration_health h on h.integration_id=i.id
        where i.organisation_id=$1 and i.application_id=$2 order by i.created_at desc`
     : `select i.id,i.application_id,i.environment_id,i.name,i.source_type,i.status,
+              i.monitoring_mode,i.daily_event_quota,i.low_risk_sample_rate,i.retention_days,
               h.state as health_state,h.events_accepted,h.events_rejected,h.last_receipt_at,
               h.last_heartbeat_at,h.last_rejected_at,h.last_rejection_reason,h.last_event_type
        from core.integrations i left join core.integration_health h on h.integration_id=i.id
@@ -177,6 +231,7 @@ export async function revokeCredential(c: pg.PoolClient, a: { orgId: string; use
 
 export interface IngestPrincipal {
   orgId: string; appId: string; envId: string; integrationId: string; credentialId: string;
+  monitoringMode?: MonitoringMode; dailyEventQuota?: number; retentionDays?: number;
 }
 
 export async function authenticateIngestKey(pool: pg.Pool, bearer: string): Promise<IngestPrincipal | null> {
@@ -191,13 +246,18 @@ export async function authenticateIngestKey(pool: pg.Pool, bearer: string): Prom
     if (!(row.capabilities as string[]).includes("ingest:events")) return null;
     await cl.query("select set_config('app.organisation_id',$1,true)", [row.organisation_id]);
     const ir = await cl.query(
-      `select i.application_id, i.environment_id, i.status as int_status, a.status as app_status
+      `select i.application_id, i.environment_id, i.status as int_status, a.status as app_status,
+              i.monitoring_mode, i.daily_event_quota, i.retention_days
        from core.integrations i join core.applications a on a.organisation_id=i.organisation_id and a.id=i.application_id
        join core.organisations o on o.id=i.organisation_id
        where i.organisation_id=$1 and i.id=$2 and o.status='active'`, [row.organisation_id, row.integration_id]);
     const info = ir.rows[0];
     if (!info || info.int_status !== "active" || info.app_status !== "active") return null;
-    return { orgId: row.organisation_id, appId: info.application_id, envId: info.environment_id, integrationId: row.integration_id, credentialId: row.id };
+    return {
+      orgId: row.organisation_id, appId: info.application_id, envId: info.environment_id,
+      integrationId: row.integration_id, credentialId: row.id,
+      monitoringMode: info.monitoring_mode, dailyEventQuota: info.daily_event_quota, retentionDays: info.retention_days,
+    };
   });
 }
 
@@ -246,7 +306,7 @@ export async function ingestEvents(pool: pg.Pool, p: IngestPrincipal, events: In
     }
 
     if (toInsert.length > 0) {
-      // Atomic quota reservation
+      // Atomic workspace daily quota reservation
       const q = await cl.query(
         `insert into operations.usage_quotas (organisation_id, period_start, events_accepted)
          values ($1, (now() AT TIME ZONE 'UTC')::date, $2)
@@ -255,21 +315,36 @@ export async function ingestEvents(pool: pg.Pool, p: IngestPrincipal, events: In
            where operations.usage_quotas.events_accepted + $2 <= operations.usage_quotas.daily_limit
          returning events_accepted, daily_limit`,
         [p.orgId, toInsert.length]);
-      if (!q.rowCount) throw new AppError(429, "quota_exceeded", "Daily event quota exceeded");
+      if (!q.rowCount) throw new AppError(429, "quota_exceeded", "Workspace daily event quota exceeded");
+
+      // Atomic per-integration / per-application daily quota reservation
+      const intQuotaLimit = p.dailyEventQuota ?? 5000;
+      const iq = await cl.query(
+        `insert into operations.integration_usage_daily (organisation_id, integration_id, period_start, events_accepted)
+         values ($1, $2, (now() AT TIME ZONE 'UTC')::date, $3)
+         on conflict (organisation_id, integration_id, period_start) do update
+           set events_accepted = operations.integration_usage_daily.events_accepted + $3
+           where operations.integration_usage_daily.events_accepted + $3 <= $4
+         returning events_accepted`,
+        [p.orgId, p.integrationId, toInsert.length, intQuotaLimit],
+      );
+      if (!iq.rowCount) throw new AppError(429, "integration_quota_exceeded", `Application integration daily quota (${intQuotaLimit}/day) exceeded`);
 
       let hasHeartbeat = false;
-      const exp = new Date(Date.now() + 30 * 86400_000);
+      const retentionDays = p.retentionDays ?? 30;
+      const exp = new Date(Date.now() + retentionDays * 86400_000);
       for (const { ev, attrs, digest } of toInsert) {
         const internalEventId = randomUUID();
         const receiptId = randomUUID();
         if (ev.type === "integration.heartbeat") hasHeartbeat = true;
+        const safeActorId = sanitizeActorId(ev.actor?.id, p.appId);
         await cl.query(
           `insert into telemetry.security_events
            (id,organisation_id,application_id,environment_id,integration_id,external_event_id,schema_version,occurred_at,event_type,outcome,source_severity,actor_id,actor_type,resource_type,resource_id,attributes)
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)`,
           [internalEventId, p.orgId, p.appId, p.envId, p.integrationId, ev.event_id, ev.schema_version,
            ev.occurred_at, ev.type, ev.outcome, ev.source_severity ?? null,
-           ev.actor?.id ?? null, ev.actor?.type ?? null, ev.resource?.type ?? null, ev.resource?.id ?? null, JSON.stringify(attrs)]);
+           safeActorId, ev.actor?.type ?? null, ev.resource?.type ?? null, ev.resource?.id ?? null, JSON.stringify(attrs)]);
         await cl.query(
           "insert into telemetry.event_receipts (id,organisation_id,integration_id,external_event_id,payload_digest,event_id,status,expires_at) values ($1,$2,$3,$4,$5,$6,'accepted',$7)",
           [receiptId, p.orgId, p.integrationId, ev.event_id, digest, internalEventId, exp]);

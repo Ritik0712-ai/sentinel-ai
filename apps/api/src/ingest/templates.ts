@@ -6,6 +6,8 @@ export interface IntegrationTemplate {
   envSnippet: string;
   codeSnippet: string;
   installNote: string;
+  automaticallyMonitored: string[];
+  requiresAppInstrumentation: string[];
 }
 
 export interface EventCatalogGroup {
@@ -17,15 +19,15 @@ export const EVENT_CATALOG: EventCatalogGroup[] = [
   {
     category: "Authentication & Identity",
     events: [
-      { type: "authentication.success", description: "Successful user or service login", exampleAttributes: "ip, method, mfa_used" },
-      { type: "authentication.failure", description: "Failed login attempt", exampleAttributes: "ip, reason" },
+      { type: "authentication.success", description: "Successful user or service login", exampleAttributes: "ip_hash, method, mfa_used" },
+      { type: "authentication.failure", description: "Failed login attempt", exampleAttributes: "ip_hash, reason" },
       { type: "authentication.mfa_challenge", description: "MFA challenge issued or verified", exampleAttributes: "method" },
-      { type: "authentication.mfa_failure", description: "Failed MFA / TOTP verification", exampleAttributes: "method, ip" },
-      { type: "authentication.password_recovery", description: "Password reset requested or completed", exampleAttributes: "stage, ip" },
-      { type: "session.created", description: "New authenticated session minted", exampleAttributes: "session_id, ip" },
+      { type: "authentication.mfa_failure", description: "Failed MFA / TOTP verification", exampleAttributes: "method" },
+      { type: "authentication.password_recovery", description: "Password reset requested or completed", exampleAttributes: "stage" },
+      { type: "session.created", description: "New authenticated session minted", exampleAttributes: "session_id" },
       { type: "session.expired", description: "Session expired naturally", exampleAttributes: "session_id" },
       { type: "session.revoked", description: "Session revoked by user, admin, or response", exampleAttributes: "session_id, reason" },
-      { type: "account.created", description: "New user account registered", exampleAttributes: "ip, invited" },
+      { type: "account.created", description: "New user account registered", exampleAttributes: "invited" },
       { type: "account.suspended", description: "Account locked or suspended", exampleAttributes: "reason" },
       { type: "account.recovered", description: "Suspended account restored", exampleAttributes: "approved_by" },
       { type: "authorization.role_changed", description: "User role elevated or changed", exampleAttributes: "from_role, to_role" },
@@ -36,12 +38,12 @@ export const EVENT_CATALOG: EventCatalogGroup[] = [
     category: "API Security",
     events: [
       { type: "authorization.denied", description: "RBAC or object-level authorization denial", exampleAttributes: "endpoint, required_role" },
-      { type: "api.access_denied", description: "API route or token scope rejection (401/403)", exampleAttributes: "path, status_code, ip" },
-      { type: "api.rate_limit_exceeded", description: "Caller exceeded API rate limit (429)", exampleAttributes: "path, limit, window_sec, ip" },
+      { type: "api.access_denied", description: "API route or token scope rejection (401/403)", exampleAttributes: "path, status_code" },
+      { type: "api.rate_limit_exceeded", description: "Caller exceeded API rate limit (429)", exampleAttributes: "path, limit, window_sec" },
       { type: "api.abnormal_volume", description: "Abnormal request burst above expected baseline", exampleAttributes: "path, request_count, window_sec" },
-      { type: "api.restricted_endpoint_access", description: "Repeated probing of admin or restricted endpoints", exampleAttributes: "path, status_code, ip" },
-      { type: "api.suspicious_pattern", description: "Suspicious query, traversal, or injection pattern detected", exampleAttributes: "path, pattern_kind, ip" },
-      { type: "api.error_spike", description: "Unexpected 5xx/4xx HTTP error spike", exampleAttributes: "path, status_class, error_count" },
+      { type: "api.restricted_endpoint_access", description: "Repeated probing of admin or restricted endpoints", exampleAttributes: "path, status_code" },
+      { type: "api.suspicious_pattern", description: "Suspicious query, traversal, or injection pattern detected", exampleAttributes: "path, pattern_kind" },
+      { type: "api.error_spike", description: "Unexpected 5xx HTTP error spike", exampleAttributes: "path, status_code" },
       { type: "api.resource_consumption", description: "Unusual API compute, TTS, or storage consumption", exampleAttributes: "unit, quantity, quota_pct" },
     ],
   },
@@ -68,37 +70,104 @@ export const EVENT_CATALOG: EventCatalogGroup[] = [
   },
 ];
 
+const COMMON_AUTO = [
+  "401 authentication failures across all API routes",
+  "403 RBAC / object-level authorisation denials",
+  "429 rate-limit violations & abuse bursts",
+  "5xx unexpected server error spikes",
+  "Restricted /admin & /internal endpoint probing",
+];
+
+const COMMON_APP_HOOKS = [
+  "Successful logins, MFA challenges/failures & password resets",
+  "Session creation, expiration & revocation",
+  "Role/permission elevations & administrative setting changes",
+  "File downloads, bulk exports, public link shares & destructive deletions (metadata only)",
+  "Application-specific API quota / compute consumption events",
+];
+
 export function buildIntegrationTemplates(ingestBaseUrl: string): IntegrationTemplate[] {
   const endpoint = `${ingestBaseUrl.replace(/\/+$/, "")}/api/v1/ingest/events`;
+  const commonEnv = [
+    `SENTINEL_INGEST_URL=${endpoint}`,
+    `SENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
+    `SENTINEL_MODE=STAGING # TEST | STAGING | PRODUCTION (PRODUCTION disabled in hosted beta)`,
+    `SENTINEL_APP_NAMESPACE=my-app`,
+    `SENTINEL_ACTOR_HMAC_KEY=<generate_32_byte_local_secret_never_sent_to_sentinel>`,
+    `# Optional ONLY in TEST mode (leave unset for all-user monitoring):`,
+    `# SENTINEL_TEST_ALLOWLIST=synthetic1@example.test,synthetic2@example.test`,
+  ].join("\n");
+
   return [
     {
       id: "express",
       name: "Node.js & Express",
       language: "JavaScript / TypeScript",
-      description: "Non-blocking bounded-queue emitter for Express APIs (used by Voxora). Zero external dependencies on Node 20+.",
-      installNote: "No extra npm packages required on Node 20+ (uses native fetch & crypto.randomUUID).",
-      envSnippet: `SENTINEL_INGEST_URL=${endpoint}\nSENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
-      codeSnippet: `// sentinel-telemetry.js — non-blocking bounded queue with 1-retry & 4s timeout
+      description: "Application-wide Express middleware + keyed HMAC-SHA256 pseudonymiser + bounded non-blocking queue (no manual per-user registration required).",
+      installNote: "Zero external dependencies on Node 20+ (or install @sentinel/sdk for typed helpers).",
+      envSnippet: commonEnv,
+      automaticallyMonitored: COMMON_AUTO,
+      requiresAppInstrumentation: COMMON_APP_HOOKS,
+      codeSnippet: `// sentinel-telemetry.js — application-wide monitoring (TEST/STAGING/PRODUCTION, keyed HMAC pseudonymisation)
 import crypto from "node:crypto";
 
+const MODE = (process.env.SENTINEL_MODE || "TEST").toUpperCase();
+const NS = (process.env.SENTINEL_APP_NAMESPACE || "express-app").toLowerCase();
+const HMAC_KEY = process.env.SENTINEL_ACTOR_HMAC_KEY || "";
+const ALLOWLIST = MODE === "TEST" && process.env.SENTINEL_TEST_ALLOWLIST
+  ? new Set(process.env.SENTINEL_TEST_ALLOWLIST.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))
+  : null;
+const SAMPLE_LOW_RISK = Number(process.env.SENTINEL_LOW_RISK_SAMPLE_RATE ?? "1");
+
 const queue = [];
-const MAX_QUEUE = 100;
+const MAX_QUEUE = 200;
 let flushing = false;
 
-export function emitSecurityEvent({ type, outcome, actorId, resourceType = "endpoint", resourceId, attributes = {} }) {
+export function pseudonymizeActor(rawId) {
+  if (!rawId) return undefined;
+  const clean = String(rawId).trim().toLowerCase();
+  if (!HMAC_KEY) throw new Error("SENTINEL_ACTOR_HMAC_KEY required to pseudonymize identifiers");
+  return "usr_" + crypto.createHmac("sha256", HMAC_KEY).update(\`\${NS}:\${clean}\`).digest("hex").slice(0, 24);
+}
+
+export function emitSecurityEvent({ type, outcome, rawActorId, resourceType = "endpoint", resourceId, attributes = {} }) {
   if (!process.env.SENTINEL_INGEST_URL || !process.env.SENTINEL_INGEST_KEY) return;
-  if (queue.length >= MAX_QUEUE) queue.shift(); // bounded memory: drop oldest under backpressure
+  if (ALLOWLIST && (!rawActorId || !ALLOWLIST.has(String(rawActorId).trim().toLowerCase()))) return;
+  if (type === "resource.accessed" && SAMPLE_LOW_RISK < 1 && Math.random() > SAMPLE_LOW_RISK) return;
+  if (queue.length >= MAX_QUEUE) queue.shift();
+  const actorId = rawActorId ? pseudonymizeActor(rawActorId) : undefined;
   queue.push({
     schema_version: "1.0",
     event_id: crypto.randomUUID(),
     occurred_at: new Date().toISOString(),
     type,
     outcome,
-    ...(actorId ? { actor: { id: String(actorId), type: "user" } } : {}),
+    ...(actorId ? { actor: { id: actorId, type: "user" } } : {}),
     ...(resourceId ? { resource: { type: resourceType, id: String(resourceId) } } : {}),
-    attributes, // never include passwords, JWTs, cookies, or file contents
+    attributes: { ...attributes, monitoring_mode: MODE }, // NEVER include passwords, tokens, raw emails, or file contents
   });
   void flush();
+}
+
+export function sentinelMiddleware(req, res, next) {
+  res.on("finish", () => {
+    const code = res.statusCode;
+    const path = (req.path || req.url || "/").split("?")[0];
+    const isAdmin = path.startsWith("/admin") || path.startsWith("/api/admin");
+    if (code === 401 || code === 403 || code === 429 || code >= 500) {
+      const type = code === 429 ? "api.rate_limit_exceeded"
+        : code >= 500 ? "api.error_spike"
+        : isAdmin ? "api.restricted_endpoint_access"
+        : code === 403 ? "authorization.denied" : "authentication.failure";
+      emitSecurityEvent({
+        type, outcome: "failure",
+        rawActorId: req.user?.id || req.user?.email,
+        resourceId: path,
+        attributes: { method: req.method, status_code: code, admin_route: isAdmin },
+      });
+    }
+  });
+  next();
 }
 
 async function flush() {
@@ -109,15 +178,12 @@ async function flush() {
     try {
       const res = await fetch(process.env.SENTINEL_INGEST_URL, {
         method: "POST",
-        headers: {
-          authorization: \`Bearer \${process.env.SENTINEL_INGEST_KEY}\`,
-          "content-type": "application/json",
-        },
+        headers: { authorization: \`Bearer \${process.env.SENTINEL_INGEST_KEY}\`, "content-type": "application/json" },
         body: JSON.stringify({ events: batch }),
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok || res.status < 500) break;
-    } catch { /* non-blocking: never disrupt application requests */ }
+    } catch { /* non-blocking */ }
   }
   flushing = false;
   if (queue.length > 0) setTimeout(() => void flush(), 250);
@@ -127,194 +193,219 @@ async function flush() {
       id: "nextjs",
       name: "Next.js (App Router)",
       language: "TypeScript",
-      description: "Server-side telemetry helper for Next.js Route Handlers and Server Actions.",
-      installNote: "Call only from server code (Route Handlers / Server Actions). Never expose SENTINEL_INGEST_KEY with NEXT_PUBLIC_.",
-      envSnippet: `SENTINEL_INGEST_URL=${endpoint}\nSENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
+      description: "Server-only Next.js Route Handler wrapper + keyed HMAC pseudonymisation. Never expose keys with NEXT_PUBLIC_.",
+      installNote: "Use inside Route Handlers and Server Actions only.",
+      envSnippet: commonEnv,
+      automaticallyMonitored: COMMON_AUTO,
+      requiresAppInstrumentation: COMMON_APP_HOOKS,
       codeSnippet: `// lib/sentinel.ts (server-only)
-import crypto from "node:crypto";
+import { SentinelClient, withSentinelNext } from "@sentinel/sdk";
 
-export async function reportSecurityEvent(input: {
-  type: string;
-  outcome: "success" | "failure" | "unknown";
-  actorId?: string;
-  resourceId?: string;
-  attributes?: Record<string, unknown>;
-}) {
-  const url = process.env.SENTINEL_INGEST_URL;
-  const key = process.env.SENTINEL_INGEST_KEY;
-  if (!url || !key) return;
-  try {
-    await fetch(url, {
-      method: "POST",
-      headers: { authorization: \`Bearer \${key}\`, "content-type": "application/json" },
-      body: JSON.stringify({
-        events: [{
-          schema_version: "1.0",
-          event_id: crypto.randomUUID(),
-          occurred_at: new Date().toISOString(),
-          type: input.type,
-          outcome: input.outcome,
-          ...(input.actorId ? { actor: { id: input.actorId, type: "user" } } : {}),
-          ...(input.resourceId ? { resource: { type: "route", id: input.resourceId } } : {}),
-          attributes: input.attributes ?? {},
-        }],
-      }),
-      signal: AbortSignal.timeout(4000),
-      cache: "no-store",
-    });
-  } catch { /* non-blocking */ }
-}`,
+export const sentinel = new SentinelClient({
+  endpoint: process.env.SENTINEL_INGEST_URL!.replace(/\\/api\\/v1\\/ingest\\/events$/, ""),
+  apiKey: process.env.SENTINEL_INGEST_KEY!,
+  mode: (process.env.SENTINEL_MODE as "TEST" | "STAGING" | "PRODUCTION") || "TEST",
+  appNamespace: process.env.SENTINEL_APP_NAMESPACE || "nextjs-app",
+  actorHmacSecret: process.env.SENTINEL_ACTOR_HMAC_KEY!,
+  testAllowlist: process.env.SENTINEL_TEST_ALLOWLIST?.split(",").filter(Boolean),
+  lowRiskSampleRate: Number(process.env.SENTINEL_LOW_RISK_SAMPLE_RATE ?? "1"),
+});
+
+// Wrap Route Handlers for automatic 401/403/429/5xx telemetry:
+export const GET = withSentinelNext(sentinel, async (req) => {
+  return Response.json({ ok: true });
+}, { getActor: (req) => req.headers.get("x-internal-user-id") ?? undefined });`,
     },
     {
       id: "spring_boot",
-      name: "Java Spring Boot",
+      name: "Java & Spring Boot",
       language: "Java 17+",
-      description: "Asynchronous non-blocking telemetry client for Spring Boot (used by StoreIt for file access, sharing, and download DLP).",
-      installNote: "Uses standard java.net.http.HttpClient & @Async (or virtual threads). Never transmit file bytes or JWTs.",
-      envSnippet: `SENTINEL_INGEST_URL=${endpoint}\nSENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
-      codeSnippet: `// SentinelTelemetryClient.java — StoreIt / Spring Boot metadata-only emitter
-package com.example.security;
-
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import java.net.URI;
-import java.net.http.*;
-import java.time.*;
-import java.util.*;
-
+      description: "Non-blocking OncePerRequestFilter + keyed HmacSHA256 pseudonymiser + metadata-only DLP telemetry (used by StoreIt).",
+      installNote: "Uses standard java.net.http.HttpClient & javax.crypto.Mac; zero extra Maven/Gradle dependencies.",
+      envSnippet: commonEnv,
+      automaticallyMonitored: COMMON_AUTO,
+      requiresAppInstrumentation: [
+        ...COMMON_APP_HOOKS,
+        "Spring Security AuthenticationFailureEvent / AuthenticationSuccessEvent listeners",
+        "StoreIt file download, bulk export, public-share link, and delete metadata hooks",
+      ],
+      codeSnippet: `// SentinelTelemetryService.java — application-wide, keyed HMAC pseudonymisation, bounded async queue
 @Service
-public class SentinelTelemetryClient {
-  private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-  private final ObjectMapper mapper;
-  private final String ingestUrl;
-  private final String ingestKey;
+public class SentinelTelemetryService {
+  private final String ingestUrl = System.getenv("SENTINEL_INGEST_URL");
+  private final String ingestKey = System.getenv("SENTINEL_INGEST_KEY");
+  private final String mode = System.getenv().getOrDefault("SENTINEL_MODE", "TEST").toUpperCase();
+  private final String ns = System.getenv().getOrDefault("SENTINEL_APP_NAMESPACE", "storeit").toLowerCase();
+  private final String hmacKey = System.getenv("SENTINEL_ACTOR_HMAC_KEY");
+  private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+  private final ExecutorService pool = new ThreadPoolExecutor(
+      1, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(200), new ThreadPoolExecutor.DiscardOldestPolicy());
 
-  public SentinelTelemetryClient(
-      ObjectMapper mapper,
-      @Value("\${SENTINEL_INGEST_URL:}") String ingestUrl,
-      @Value("\${SENTINEL_INGEST_KEY:}") String ingestKey) {
-    this.mapper = mapper;
-    this.ingestUrl = ingestUrl;
-    this.ingestKey = ingestKey;
+  public String pseudonymizeActor(String rawId) {
+    if (rawId == null || rawId.isBlank() || hmacKey == null || hmacKey.isBlank()) return null;
+    try {
+      Mac mac = Mac.getInstance("HmacSHA256");
+      mac.init(new SecretKeySpec(hmacKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+      byte[] digest = mac.doFinal((ns + ":" + rawId.trim().toLowerCase()).getBytes(StandardCharsets.UTF_8));
+      return "usr_" + HexFormat.of().formatHex(digest).substring(0, 24);
+    } catch (Exception e) { return null; }
   }
 
-  public void emitAsync(String type, String outcome, String actorId, String resourceType, String resourceId, Map<String, Object> attrs) {
-    if (ingestUrl == null || ingestUrl.isBlank() || ingestKey == null || ingestKey.isBlank()) return;
-    try {
-      Map<String, Object> ev = new LinkedHashMap<>();
-      ev.put("schema_version", "1.0");
-      ev.put("event_id", UUID.randomUUID().toString());
-      ev.put("occurred_at", Instant.now().toString());
-      ev.put("type", type);
-      ev.put("outcome", outcome);
-      if (actorId != null) ev.put("actor", Map.of("id", actorId, "type", "user"));
-      if (resourceId != null) ev.put("resource", Map.of("type", resourceType, "id", resourceId));
-      ev.put("attributes", attrs == null ? Map.of() : attrs);
-      String json = mapper.writeValueAsString(Map.of("events", List.of(ev)));
-      HttpRequest req = HttpRequest.newBuilder(URI.create(ingestUrl))
-          .timeout(Duration.ofSeconds(4))
-          .header("Authorization", "Bearer " + ingestKey)
-          .header("Content-Type", "application/json")
-          .POST(HttpRequest.BodyPublishers.ofString(json))
-          .build();
-      http.sendAsync(req, HttpResponse.BodyHandlers.discarding());
-    } catch (Exception ignored) { /* non-blocking */ }
+  public void emit(String type, String outcome, String rawActorId, String resourceType, String resourceId, Map<String, Object> attrs) {
+    if (ingestUrl == null || ingestKey == null) return;
+    String actorId = pseudonymizeActor(rawActorId);
+    pool.execute(() -> {
+      try {
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("schema_version", "1.0");
+        ev.put("event_id", UUID.randomUUID().toString());
+        ev.put("occurred_at", Instant.now().toString());
+        ev.put("type", type);
+        ev.put("outcome", outcome);
+        if (actorId != null) ev.put("actor", Map.of("id", actorId, "type", "user"));
+        if (resourceId != null) ev.put("resource", Map.of("type", resourceType, "id", resourceId));
+        Map<String, Object> safeAttrs = new LinkedHashMap<>(attrs);
+        safeAttrs.put("monitoring_mode", mode);
+        ev.put("attributes", safeAttrs); // NEVER send passwords, JWTs, raw emails, or file bytes
+        String body = new ObjectMapper().writeValueAsString(Map.of("events", List.of(ev)));
+        HttpRequest req = HttpRequest.newBuilder(URI.create(ingestUrl))
+            .timeout(Duration.ofSeconds(4))
+            .header("Authorization", "Bearer " + ingestKey)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        http.send(req, HttpResponse.BodyHandlers.discarding());
+      } catch (Exception ignored) { /* never disrupt application requests */ }
+    });
   }
 }`,
     },
     {
       id: "fastapi",
-      name: "Python FastAPI",
+      name: "Python & FastAPI",
       language: "Python 3.10+",
-      description: "Async non-blocking security event emitter using httpx or BackgroundTasks.",
-      installNote: "Requires httpx (already standard with FastAPI tests). Use BackgroundTasks so requests are never delayed.",
-      envSnippet: `SENTINEL_INGEST_URL=${endpoint}\nSENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
-      codeSnippet: `# sentinel_client.py
-import os, uuid, datetime as dt
+      description: "Async ASGI middleware + keyed HMAC-SHA256 pseudonymiser + bounded background delivery for FastAPI services.",
+      installNote: "Requires httpx (`pip install httpx`).",
+      envSnippet: commonEnv,
+      automaticallyMonitored: COMMON_AUTO,
+      requiresAppInstrumentation: COMMON_APP_HOOKS,
+      codeSnippet: `# sentinel_telemetry.py — FastAPI middleware + keyed HMAC pseudonymisation
+import asyncio, hashlib, hmac, os, uuid
+from datetime import datetime, timezone
 import httpx
 
-async def emit_security_event(event_type: str, outcome: str, actor_id: str | None = None, resource_id: str | None = None, attributes: dict | None = None):
-    url = os.getenv("SENTINEL_INGEST_URL")
-    key = os.getenv("SENTINEL_INGEST_KEY")
+MODE = os.getenv("SENTINEL_MODE", "TEST").upper()
+NS = os.getenv("SENTINEL_APP_NAMESPACE", "fastapi-app").lower()
+HMAC_KEY = os.getenv("SENTINEL_ACTOR_HMAC_KEY", "").encode()
+ALLOWLIST = {s.strip().lower() for s in os.getenv("SENTINEL_TEST_ALLOWLIST", "").split(",") if s.strip()} if MODE == "TEST" else set()
+
+def pseudonymize_actor(raw_id: str | None) -> str | None:
+    if not raw_id or not HMAC_KEY:
+        return None
+    digest = hmac.new(HMAC_KEY, f"{NS}:{raw_id.strip().lower()}".encode(), hashlib.sha256).hexdigest()[:24]
+    return f"usr_{digest}"
+
+async def emit_security_event(event_type: str, outcome: str, raw_actor_id: str | None = None, resource_id: str | None = None, attributes: dict | None = None):
+    url, key = os.getenv("SENTINEL_INGEST_URL"), os.getenv("SENTINEL_INGEST_KEY")
     if not url or not key:
         return
-    event = {
-        "schema_version": "1.0",
-        "event_id": str(uuid.uuid4()),
-        "occurred_at": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
-        "type": event_type,
-        "outcome": outcome,
-        "attributes": attributes or {},
+    if ALLOWLIST and (not raw_actor_id or raw_actor_id.strip().lower() not in ALLOWLIST):
+        return
+    actor_id = pseudonymize_actor(raw_actor_id)
+    ev = {
+        "schema_version": "1.0", "event_id": str(uuid.uuid4()),
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "type": event_type, "outcome": outcome,
+        "attributes": {**(attributes or {}), "monitoring_mode": MODE},
     }
-    if actor_id:
-        event["actor"] = {"id": str(actor_id), "type": "user"}
-    if resource_id:
-        event["resource"] = {"type": "endpoint", "id": str(resource_id)}
+    if actor_id: ev["actor"] = {"id": actor_id, "type": "user"}
+    if resource_id: ev["resource"] = {"type": "http_endpoint", "id": resource_id}
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
-            await client.post(url, json={"events": [event]}, headers={"Authorization": f"Bearer {key}"})
+            await client.post(url, json={"events": [ev]}, headers={"Authorization": f"Bearer {key}"})
     except Exception:
-        pass  # non-blocking`,
+        pass
+
+# Attach to FastAPI app:
+# @app.middleware("http")
+# async def sentinel_middleware(request, call_next):
+#     resp = await call_next(request)
+#     if resp.status_code in (401, 403, 429) or resp.status_code >= 500:
+#         ev_type = "api.rate_limit_exceeded" if resp.status_code == 429 else "api.error_spike" if resp.status_code >= 500 else "authorization.denied" if resp.status_code == 403 else "authentication.failure"
+#         asyncio.create_task(emit_security_event(ev_type, "failure", getattr(request.state, "user_id", None), request.url.path, {"method": request.method, "status_code": resp.status_code}))
+#     return resp`,
     },
     {
       id: "django",
-      name: "Python Django",
+      name: "Python & Django",
       language: "Python 3.10+",
-      description: "Thread-backed fire-and-forget Django signal / middleware emitter using stdlib urllib (zero extra deps).",
-      installNote: "Uses Python standard library only (threading + urllib.request).",
-      envSnippet: `SENTINEL_INGEST_URL=${endpoint}\nSENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
-      codeSnippet: `# security/sentinel.py
-import json, os, threading, uuid, datetime as dt, urllib.request
+      description: "Non-blocking Django middleware + keyed HMAC pseudonymiser for all authenticated & unauthenticated requests.",
+      installNote: "Add 'myapp.middleware.SentinelSecurityMiddleware' to MIDDLEWARE in settings.py.",
+      envSnippet: commonEnv,
+      automaticallyMonitored: COMMON_AUTO,
+      requiresAppInstrumentation: [
+        ...COMMON_APP_HOOKS,
+        "Django auth signals (user_logged_in, user_login_failed, user_logged_out)",
+      ],
+      codeSnippet: `# middleware.py — Django non-blocking security middleware
+import hashlib, hmac, json, os, threading, urllib.request, uuid
+from datetime import datetime, timezone
 
-def emit_security_event(event_type: str, outcome: str, actor_id=None, resource_id=None, attributes=None):
-    url = os.getenv("SENTINEL_INGEST_URL")
-    key = os.getenv("SENTINEL_INGEST_KEY")
-    if not url or not key:
-        return
-    payload = {
-        "events": [{
-            "schema_version": "1.0",
-            "event_id": str(uuid.uuid4()),
-            "occurred_at": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
-            "type": event_type,
-            "outcome": outcome,
-            **({"actor": {"id": str(actor_id), "type": "user"}} if actor_id else {}),
-            **({"resource": {"type": "view", "id": str(resource_id)}} if resource_id else {}),
-            "attributes": attributes or {},
-        }]
-    }
+MODE = os.getenv("SENTINEL_MODE", "TEST").upper()
+NS = os.getenv("SENTINEL_APP_NAMESPACE", "django-app").lower()
+HMAC_KEY = os.getenv("SENTINEL_ACTOR_HMAC_KEY", "").encode()
+
+def pseudonymize_actor(raw_id):
+    if not raw_id or not HMAC_KEY: return None
+    return "usr_" + hmac.new(HMAC_KEY, f"{NS}:{str(raw_id).strip().lower()}".encode(), hashlib.sha256).hexdigest()[:24]
+
+def emit_async(event_type, outcome, raw_actor_id=None, resource_id=None, attributes=None):
+    url, key = os.getenv("SENTINEL_INGEST_URL"), os.getenv("SENTINEL_INGEST_KEY")
+    if not url or not key: return
     def _send():
         try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                method="POST",
-            )
+            actor = pseudonymize_actor(raw_actor_id)
+            ev = {"schema_version": "1.0", "event_id": str(uuid.uuid4()), "occurred_at": datetime.now(timezone.utc).isoformat(),
+                  "type": event_type, "outcome": outcome, "attributes": {**(attributes or {}), "monitoring_mode": MODE}}
+            if actor: ev["actor"] = {"id": actor, "type": "user"}
+            if resource_id: ev["resource"] = {"type": "http_endpoint", "id": resource_id}
+            req = urllib.request.Request(url, data=json.dumps({"events": [ev]}).encode(),
+                                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=4)
-        except Exception:
-            pass
-    threading.Thread(target=_send, daemon=True).start()`,
+        except Exception: pass
+    threading.Thread(target=_send, daemon=True).start()
+
+class SentinelSecurityMiddleware:
+    def __init__(self, get_response): self.get_response = get_response
+    def __call__(self, request):
+        resp = self.get_response(request)
+        if resp.status_code in (401, 403, 429) or resp.status_code >= 500:
+            raw_id = str(request.user.pk) if getattr(request, "user", None) and request.user.is_authenticated else None
+            ev_type = "api.rate_limit_exceeded" if resp.status_code == 429 else "api.error_spike" if resp.status_code >= 500 else "authorization.denied" if resp.status_code == 403 else "authentication.failure"
+            emit_async(ev_type, "failure", raw_id, request.path, {"method": request.method, "status_code": resp.status_code})
+        return resp`,
     },
     {
       id: "rest_api",
-      name: "Generic REST / cURL",
-      language: "HTTP + JSON",
-      description: "Direct HTTPS batch ingestion endpoint for any language, webhook, or CI job (1–100 events/batch, idempotent by event_id).",
-      installNote: "Authenticate with Authorization: Bearer <snt_live_...>. Returns 202 Accepted with durable receipt IDs.",
-      envSnippet: `SENTINEL_INGEST_URL=${endpoint}\nSENTINEL_INGEST_KEY=<paste_scoped_snt_live_key>`,
+      name: "Generic REST API",
+      language: "HTTP / JSON (cURL)",
+      description: "Direct HTTPS JSON ingestion using stable, app-scoped pseudonymous actor IDs (never raw emails or credentials).",
+      installNote: "Any language capable of HTTPS POST with Bearer authentication.",
+      envSnippet: commonEnv,
+      automaticallyMonitored: ["None automatically — emit events explicitly from your API gateway or service handlers"],
+      requiresAppInstrumentation: [...COMMON_AUTO, ...COMMON_APP_HOOKS],
       codeSnippet: `curl -X POST "${endpoint}" \\
-  -H "Authorization: Bearer \${SENTINEL_INGEST_KEY}" \\
+  -H "Authorization: Bearer $SENTINEL_INGEST_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "events": [{
       "schema_version": "1.0",
-      "event_id": "evt-00000000-0000-4000-8000-000000000001",
-      "occurred_at": "2026-12-13T12:00:00Z",
-      "type": "integration.heartbeat",
-      "outcome": "success",
-      "attributes": { "version": "1.0.0", "synthetic": true }
+      "event_id": "evt-001",
+      "occurred_at": "2026-12-13T18:00:00Z",
+      "type": "authorization.denied",
+      "outcome": "failure",
+      "actor": { "id": "usr_7f8c2a19d4e0b312a5c6e7f8", "type": "user" },
+      "resource": { "type": "http_endpoint", "id": "/api/admin/export" },
+      "attributes": { "method": "POST", "status_code": 403, "monitoring_mode": "STAGING" }
     }]
   }'`,
     },

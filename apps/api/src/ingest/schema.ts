@@ -16,7 +16,19 @@ export const ALLOWED_EVENT_TYPES = [
   "integration.heartbeat", "integration.delivery_failure",
 ] as const;
 
-const SECRET_KEY_RE = /^(password|passwd|secret|token|access_?token|refresh_?token|api_?key|authorization|bearer|jwt|cookie|session_?cookie|private_?key|credential|ssn|pin|cvv|credit_?card|card_?number|file_?content|file_?body|raw_?body)$/i;
+const SECRET_KEY_RE = /^(password|passwd|secret|token|access_?token|refresh_?token|api_?key|authorization|bearer|jwt|cookie|session_?cookie|private_?key|credential|ssn|pin|cvv|credit_?card|card_?number|file_?content|file_?body|raw_?body|email|user_?email|actor_?email)$/i;
+const EMAIL_VALUE_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+
+/** Defense-in-depth: if a client accidentally transmits a raw email as actor.id, hash it into an app-scoped pseudonymous ID. */
+export function sanitizeActorId(actorId: string | undefined, appId: string): string | null {
+  if (!actorId) return null;
+  if (EMAIL_VALUE_RE.test(actorId)) {
+    EMAIL_VALUE_RE.lastIndex = 0;
+    const digest = createHash("sha256").update(`${appId}:${actorId.trim().toLowerCase()}`).digest("hex").slice(0, 20);
+    return `usr_scrubbed_${digest}`;
+  }
+  return actorId;
+}
 
 function checkDepth(v: unknown, depth = 0): boolean {
   if (depth > 5) return false;
@@ -35,8 +47,9 @@ export function redactAttributes(v: unknown, depth = 0): Record<string, unknown>
       out[k] = "[REDACTED]";
     } else if (val && typeof val === "object" && !Array.isArray(val)) {
       out[k] = redactAttributes(val, depth + 1);
-    } else if (typeof val === "string" && val.length > 2048) {
-      out[k] = val.slice(0, 2048);
+    } else if (typeof val === "string") {
+      const scrubbed = val.replace(EMAIL_VALUE_RE, "[REDACTED_EMAIL]");
+      out[k] = scrubbed.length > 2048 ? scrubbed.slice(0, 2048) : scrubbed;
     } else {
       out[k] = val;
     }

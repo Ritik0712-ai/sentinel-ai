@@ -54,6 +54,8 @@ const rawSchema = z.object({
 
   /** Consequential response execution gate (disabled by default in hosted_beta). */
   RESPONSE_EXECUTION_ENABLED: z.preprocess((v) => (v === "" ? undefined : v), strictBool.optional()),
+  /** Production application monitoring gate (disabled by default in hosted_beta until authorised & security-reviewed). */
+  PRODUCTION_MONITORING_ENABLED: z.preprocess((v) => (v === "" ? undefined : v), strictBool.optional()),
 
   /** Embedded bounded outbox worker (enabled by default in hosted_beta for single-service Render Free). */
   EMBEDDED_WORKER_ENABLED: z.preprocess((v) => (v === "" ? undefined : v), strictBool.optional()),
@@ -115,6 +117,7 @@ const schema = rawSchema
       DB_POOL_MAX: raw.DB_POOL_MAX ?? (isHosted ? 5 : 10),
       REGISTRATION_MODE: raw.REGISTRATION_MODE ?? (isHosted ? "invite_only" : "open"),
       RESPONSE_EXECUTION_ENABLED: raw.RESPONSE_EXECUTION_ENABLED ?? !isHosted,
+      PRODUCTION_MONITORING_ENABLED: raw.PRODUCTION_MONITORING_ENABLED ?? !isHosted,
       EMBEDDED_WORKER_ENABLED: raw.EMBEDDED_WORKER_ENABLED ?? isHosted,
       AI_PROVIDER: raw.AI_PROVIDER ?? (raw.APP_ENV === "test" ? "deterministic" : isHosted ? "cloudflare" : "ollama"),
       AI_DAILY_REQUEST_LIMIT: raw.AI_DAILY_REQUEST_LIMIT ?? (isHosted ? 120 : 1000),

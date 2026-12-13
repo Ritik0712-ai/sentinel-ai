@@ -36,8 +36,8 @@ export function makeApp(policy?: SecurityPolicy) {
   const aPool = authPool(url);
   const mailer: Mailer = smtpMailer(env, { pool });
   const auth = createAuth(env, aPool, mailer);
-  const app = buildApp({ dbPing: async () => true, identity: { pool, auth, mailer, baseUrl: ORIGIN, policy } });
-  return { app, pool, mailer, close: async () => { await app.close(); await pool.end(); await aPool.end(); } };
+  const app = buildApp({ dbPing: async () => true, identity: { pool, auth, mailer, baseUrl: ORIGIN, env, policy } });
+  return { app, pool, mailer, env, close: async () => { await app.close(); await pool.end(); await aPool.end(); } };
 }
 
 let ipN = Math.floor(Math.random() * 200) + 20;

@@ -7,6 +7,7 @@ interface AppRow { id: string; name: string; criticality: string; }
 interface EnvRow { id: string; application_id: string; name: string; type: string; }
 interface IntRow {
   id: string; application_id: string; environment_id: string; name: string; source_type: string; status: string;
+  monitoring_mode?: "TEST" | "STAGING" | "PRODUCTION"; daily_event_quota?: number; low_risk_sample_rate?: number; retention_days?: number;
   health_state: string; events_accepted: number; events_rejected?: number;
   last_receipt_at?: string | null; last_heartbeat_at?: string | null;
   last_rejected_at?: string | null; last_rejection_reason?: string | null; last_event_type?: string | null;
@@ -14,6 +15,8 @@ interface IntRow {
 interface Template {
   id: string; name: string; language: string; description: string;
   envSnippet: string; codeSnippet: string; installNote: string;
+  automaticallyMonitored?: string[];
+  requiresAppInstrumentation?: string[];
 }
 interface EventGroup { category: string; events: { type: string; description: string; exampleAttributes: string }[]; }
 
@@ -27,7 +30,12 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
   const [templates, setTemplates] = useState<Template[]>([]);
   const [catalog, setCatalog] = useState<EventGroup[]>([]);
   const [endpoint, setEndpoint] = useState("");
+  const [prodEnabled, setProdEnabled] = useState(false);
   const [selectedFw, setSelectedFw] = useState("express");
+  const [monitoringMode, setMonitoringMode] = useState<"TEST" | "STAGING" | "PRODUCTION">("STAGING");
+  const [dailyQuota, setDailyQuota] = useState(5000);
+  const [sampleRate, setSampleRate] = useState(1.0);
+  const [retentionDays, setRetentionDays] = useState(30);
   const [appId, setAppId] = useState("");
   const [envId, setEnvId] = useState("");
   const [intName, setIntName] = useState("");
@@ -43,7 +51,7 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
       api<{ id: string; name: string; role: string }>("GET", `/api/v1/organisations/${orgId}`),
       api<{ applications: AppRow[] }>("GET", `/api/v1/organisations/${orgId}/applications`),
       api<{ integrations: IntRow[] }>("GET", `/api/v1/organisations/${orgId}/integrations`),
-      api<{ ingest_endpoint: string; templates: Template[]; event_catalog: EventGroup[] }>("GET", `/api/v1/organisations/${orgId}/integrations/templates`),
+      api<{ ingest_endpoint: string; production_monitoring_enabled?: boolean; templates: Template[]; event_catalog: EventGroup[] }>("GET", `/api/v1/organisations/${orgId}/integrations/templates`),
     ]);
     if (o.ok && o.data) { setOrgName(o.data.name); setRole(o.data.role); }
     if (a.ok && a.data) {
@@ -53,6 +61,7 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
     if (i.ok && i.data) setIntegrations(i.data.integrations);
     if (t.ok && t.data) {
       setEndpoint(t.data.ingest_endpoint);
+      setProdEnabled(Boolean(t.data.production_monitoring_enabled));
       setTemplates(t.data.templates);
       setCatalog(t.data.event_catalog);
     }
@@ -79,6 +88,10 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
         environment_id: envId,
         name: intName.trim() || `${selectedFw}-telemetry`,
         source_type: selectedFw,
+        monitoring_mode: monitoringMode,
+        daily_event_quota: Number(dailyQuota),
+        low_risk_sample_rate: Number(sampleRate),
+        retention_days: Number(retentionDays),
       });
       if (!created.ok || !created.data) { setErr(errMsg(created)); return; }
       setIntName("");
@@ -193,7 +206,29 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
           </div>
           <div>
             <label htmlFor="wiz-name">Integration Name</label>
-            <input id="wiz-name" value={intName} onChange={(e) => setIntName(e.target.value)} placeholder={`${selectedFw}-prod-telemetry`} />
+            <input id="wiz-name" value={intName} onChange={(e) => setIntName(e.target.value)} placeholder={`${selectedFw}-staging-telemetry`} />
+          </div>
+          <div>
+            <label htmlFor="wiz-mode">Monitoring Mode</label>
+            <select id="wiz-mode" value={monitoringMode} onChange={(e) => setMonitoringMode(e.target.value as any)}>
+              <option value="TEST">TEST (optional test-account allowlist)</option>
+              <option value="STAGING">STAGING (all app users, pseudonymised)</option>
+              <option value="PRODUCTION" disabled={!prodEnabled}>
+                {prodEnabled ? "PRODUCTION (all app users)" : "PRODUCTION (disabled in hosted beta)"}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="wiz-quota">Daily App Quota</label>
+            <input id="wiz-quota" type="number" min={10} max={1000000} value={dailyQuota} onChange={(e) => setDailyQuota(Number(e.target.value))} />
+          </div>
+          <div>
+            <label htmlFor="wiz-sample">Low-Risk Sample Rate (0–1)</label>
+            <input id="wiz-sample" type="number" step="0.1" min={0} max={1} value={sampleRate} onChange={(e) => setSampleRate(Number(e.target.value))} />
+          </div>
+          <div>
+            <label htmlFor="wiz-ret">Retention (days)</label>
+            <input id="wiz-ret" type="number" min={7} max={365} value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} />
           </div>
           <div>
             <label htmlFor="wiz-totp">6-Digit TOTP (optional to mint key now)</label>
@@ -227,6 +262,23 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
           <div>
             <p className="mut" style={{ marginBottom: 8 }}>
               <strong>{activeTpl.name}</strong> ({activeTpl.language}) — {activeTpl.description} {activeTpl.installNote}
+            </p>
+            <div className="grid2" style={{ gap: 12, marginBottom: 12 }}>
+              <div className="card" style={{ padding: 12 }}>
+                <strong style={{ fontSize: 13 }}>Monitored Automatically (Middleware)</strong>
+                <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5 }}>
+                  {(activeTpl.automaticallyMonitored ?? []).map((item, idx) => <li key={idx}>{item}</li>)}
+                </ul>
+              </div>
+              <div className="card" style={{ padding: 12 }}>
+                <strong style={{ fontSize: 13 }}>Requires Application-Specific Instrumentation</strong>
+                <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5 }}>
+                  {(activeTpl.requiresAppInstrumentation ?? []).map((item, idx) => <li key={idx}>{item}</li>)}
+                </ul>
+              </div>
+            </div>
+            <p className="mut" style={{ fontSize: 12, marginBottom: 10 }}>
+              <strong>Privacy &amp; Identity:</strong> Users do not need to be manually registered in Sentinel. Derive stable, app-scoped pseudonymous actor IDs locally with <code>SENTINEL_ACTOR_HMAC_KEY</code> (<code>usr_&lt;hmac&gt;</code>). Never transmit passwords, raw emails, JWTs, cookies, or file contents. <code>SENTINEL_TEST_EMAIL</code> is no longer required.
             </p>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
               <strong style={{ fontSize: 13 }}>Environment Variables</strong>
