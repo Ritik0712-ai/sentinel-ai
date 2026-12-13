@@ -9,7 +9,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   const [org, setOrg] = useState<any>(null); const [members, setMembers] = useState<any[]>([]); const [invs, setInvs] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]); const [envs, setEnvs] = useState<Record<string, any[]>>({});
   const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [incidents, setIncidents] = useState<any[]>([]);
-  const [dash, setDash] = useState<any>(null); const [proposals, setProposals] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
+  const [dash, setDash] = useState<any>(null); const [posture, setPosture] = useState<any>(null); const [proposals, setProposals] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
   const [issuedKey, setIssuedKey] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [mfaNeeded, setMfaNeeded] = useState(false);
 
   async function load() {
@@ -29,6 +29,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     setEvents((await api("GET", `${base}/events`)).data?.events ?? []);
     setIncidents((await api("GET", `${base}/incidents`)).data?.incidents ?? []);
     setDash((await api("GET", `${base}/dashboard`)).data ?? null);
+    setPosture((await api("GET", `${base}/posture`)).data ?? null);
     setProposals((await api("GET", `${base}/responses`)).data?.proposals ?? []);
     const i = await api("GET", `${base}/invitations`);
     if (i.status === 403 && i.data?.error?.code === "mfa_required") setMfaNeeded(true);
@@ -134,7 +135,36 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
       <div><b>Alerts</b><br />{dash.alerts_total}</div>
       <div><b>Open incidents</b><br />{dash.open_incidents}</div>
       <div><b>Pending approvals</b><br />{dash.pending_proposals}</div>
+      {posture && <>
+        <div><b>Security Posture</b><br />{posture.score}/100 ({posture.grade})</div>
+        <div><b>Open Vulns (KEV)</b><br />{posture.metrics.vulnerabilities.critical + posture.metrics.vulnerabilities.high + posture.metrics.vulnerabilities.medium + posture.metrics.vulnerabilities.low} ({posture.metrics.vulnerabilities.kev} KEV)</div>
+        <div><b>Telemetry Coverage</b><br />{posture.metrics.telemetry_coverage_pct}%</div>
+      </>}
     </div>}
+    {posture && (
+      <div className="card">
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <h2 style={{ margin: 0 }}>Security Posture &amp; Prioritised Remediation</h2>
+          <div className="row" style={{ gap: 8 }}>
+            <Link href={`/app/${orgId}/vulnerabilities`} className="badge">Vulnerabilities</Link>
+            <Link href={`/app/${orgId}/web-security`} className="badge">Web Security</Link>
+            <Link href={`/app/${orgId}/dlp`} className="badge">DLP</Link>
+            <Link href={`/app/${orgId}/threat-intel`} className="badge">Threat Intel</Link>
+          </div>
+        </div>
+        <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{posture.disclaimer}</p>
+        {posture.recommendations?.length > 0 ? (
+          <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+            {posture.recommendations.map((rec: any, idx: number) => (
+              <li key={idx} style={{ marginBottom: 4 }}>
+                <span className="badge">{rec.priority}</span>{" "}
+                <Link href={rec.href}><strong>{rec.title}</strong></Link> — <span className="muted">{rec.rationale}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted" style={{ margin: 0 }}>No urgent posture gaps detected from currently recorded telemetry and scans.</p>}
+      </div>
+    )}
 
     <h2>Response Proposals ({proposals.length})</h2>
     <div className="card">{proposals.length === 0 ? <p>No response proposals.</p> : <table><thead><tr><th>Action</th><th>Target</th><th>Status</th><th>Proposer</th></tr></thead><tbody>

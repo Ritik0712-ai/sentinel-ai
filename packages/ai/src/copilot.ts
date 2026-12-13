@@ -13,7 +13,8 @@ export interface CopilotScope {
 
 export type CitationKind =
   | "incident" | "alert" | "event" | "application" | "integration"
-  | "knowledge" | "policy" | "response" | "audit" | "report";
+  | "knowledge" | "policy" | "response" | "audit" | "report"
+  | "vulnerability" | "web_finding" | "dlp_policy";
 
 export interface CitationItem {
   ref: string;
@@ -332,9 +333,74 @@ export async function retrieveCopilotEvidence(
     });
   }
 
+  // 11. R2.8 Multi-Domain Deterministic Security Queries (Vulnerabilities/KEV, Web Security, UEBA, DLP)
+  let hasR2Evidence = false;
+  if (scopedAppIds.length > 0) {
+    const vulns = (await c.query<{
+      id: string; advisory_id: string | null; title: string; severity: string; component_name: string | null;
+      installed_version: string | null; fixed_version: string | null; is_kev: boolean; status: string;
+      repo_name: string; application_id: string;
+    }>(
+      `select vf.id, vf.advisory_id, vf.title, vf.severity, vf.component_name, vf.installed_version, vf.fixed_version,
+              vf.is_kev, vf.status, r.name as repo_name, r.application_id
+       from security.vulnerability_findings vf
+       join security.repositories r on r.organisation_id=vf.organisation_id and r.id=vf.repository_id
+       where vf.organisation_id=$1 and r.application_id = any($2::uuid[]) and vf.status in ('open','in_progress')
+       order by vf.is_kev desc, case vf.severity when 'critical' then 1 when 'high' then 2 when 'medium' then 3 else 4 end, vf.last_observed_at desc
+       limit 10`,
+      [orgId, scopedAppIds],
+    )).rows;
+    if (vulns.length > 0) {
+      hasR2Evidence = true;
+      lines.push(`\n## Deterministic Open Vulnerabilities (top ${vulns.length} in authorised scope)`);
+      vulns.forEach((v, idx) => {
+        const ref = `VULN-${idx + 1}`;
+        const snippet = `${v.severity.toUpperCase()}${v.is_kev ? " [CISA KEV]" : ""} ${v.advisory_id ?? ""} ${v.title} (${v.component_name ?? "code"}@${v.installed_version ?? "?"}, fix: ${v.fixed_version ?? "tbd"}, repo: ${v.repo_name})`;
+        addCite({ ref, id: v.id, kind: "vulnerability", label: `Vulnerability: ${v.advisory_id ?? v.title.slice(0, 40)}`, href: `/app/${orgId}/vulnerabilities`, snippet, appId: v.application_id });
+        lines.push(`[${ref}] ${snippet}`);
+      });
+    }
+
+    const webFindings = (await c.query<{
+      id: string; check_code: string; title: string; severity: string; hostname: string; application_id: string;
+    }>(
+      `select wf.id, wf.check_code, wf.title, wf.severity, w.hostname, w.application_id
+       from security.web_findings wf
+       join security.web_assets w on w.organisation_id=wf.organisation_id and w.id=wf.web_asset_id
+       where wf.organisation_id=$1 and w.application_id = any($2::uuid[]) and wf.status='open'
+       order by case wf.severity when 'critical' then 1 when 'high' then 2 when 'medium' then 3 else 4 end
+       limit 8`,
+      [orgId, scopedAppIds],
+    )).rows;
+    if (webFindings.length > 0) {
+      hasR2Evidence = true;
+      lines.push(`\n## Deterministic Open Web Security Findings (${webFindings.length})`);
+      webFindings.forEach((w, idx) => {
+        const ref = `WEB-${idx + 1}`;
+        const snippet = `${w.severity.toUpperCase()} on ${w.hostname}: ${w.title} (${w.check_code})`;
+        addCite({ ref, id: w.id, kind: "web_finding", label: `Web Finding: ${w.hostname} (${w.check_code})`, href: `/app/${orgId}/web-security`, snippet, appId: w.application_id });
+        lines.push(`[${ref}] ${snippet}`);
+      });
+    }
+
+    const dlpPols = (await c.query<{
+      id: string; application_id: string; name: string; bulk_download_threshold: number; public_share_threshold: number;
+    }>(
+      `select id, application_id, name, bulk_download_threshold, public_share_threshold
+       from security.dlp_policies where organisation_id=$1 and application_id = any($2::uuid[]) and enabled=true limit 6`,
+      [orgId, scopedAppIds],
+    )).rows;
+    dlpPols.forEach((d, idx) => {
+      const ref = `DLP-${idx + 1}`;
+      const snippet = `DLP Policy "${d.name}": bulk_download>=${d.bulk_download_threshold}, public_share>=${d.public_share_threshold}`;
+      addCite({ ref, id: d.id, kind: "dlp_policy", label: `DLP Policy: ${d.name}`, href: `/app/${orgId}/dlp`, snippet, appId: d.application_id });
+      lines.push(`[${ref}] ${snippet}`);
+    });
+  }
+
   const primaryIncidentId = incidents[0]?.id;
   const compromisedActor = alertRows.find((a) => a.actor_id)?.actor_id ?? recentEvents.find((e) => e.outcome === "failure" && e.actor_id)?.actor_id ?? undefined;
-  const hasEvidence = incidents.length > 0 || alertRows.length > 0 || recentEvents.length > 0;
+  const hasEvidence = incidents.length > 0 || alertRows.length > 0 || recentEvents.length > 0 || hasR2Evidence;
 
   return {
     promptContext: lines.join("\n"),
@@ -366,7 +432,7 @@ SECURITY & GROUNDING RULES:
    - **Assessment & Alternatives**: explain likely security meaning and plausible benign alternatives.
    - **Unknowns & Evidence Gaps**: explicitly state what is missing or unconfirmed. Do NOT invent threats when evidence is absent.
    - **Recommended Actions**: suggest safe investigation or policy-controlled containment steps. You CANNOT execute actions directly; any session revocation requires human policy approval.
-3. NEVER invent reference tags outside [${validRefs}].
+3. NEVER invent reference tags outside [${validRefs}], and NEVER invent numerical counts, CVE IDs, or vulnerability statistics not explicitly present in the deterministic sections below.
 
 <untrusted_workspace_data>
 ${evidence.promptContext}
