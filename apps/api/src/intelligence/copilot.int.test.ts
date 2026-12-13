@@ -165,9 +165,11 @@ describe("Dedicated Organisation-Aware AI Copilot (persistence, streaming, RBAC,
 
     // Also create an org-wide thread for dev, then revoke app grant -> reopening scoped thread is 404 & org-wide thread strips app citations!
     const devOrgThread = await dev.req("POST", `/api/v1/organisations/${orgId}/copilot/threads`, { title: "Dev Org Wide" });
-    await dev.req("POST", `/api/v1/organisations/${orgId}/copilot/threads/${devOrgThread.json.id}/messages`, {
+    expect(devOrgThread.status).toBe(201);
+    const devOrgMsg = await dev.req("POST", `/api/v1/organisations/${orgId}/copilot/threads/${devOrgThread.json.id}/messages`, {
       question: "What threats exist?",
     });
+    expect(devOrgMsg.status).toBe(201);
 
     await owner.req("PUT", `/api/v1/organisations/${orgId}/applications/${appId}/grants`, { membershipId: devMemberId, grant: false });
     // Scoped thread denied immediately on reopen

@@ -60,6 +60,6 @@ jobs:
             exit 1
           fi
           if ! node scripts/browser-e2e.mjs; then
-            tail -60 /tmp/sentinel-api.log /tmp/sentinel-web.log
+            tail -n 60 /tmp/sentinel-api.log /tmp/sentinel-web.log
             exit 1
           fi

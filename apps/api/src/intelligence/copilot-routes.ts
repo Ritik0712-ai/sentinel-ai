@@ -443,7 +443,7 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
     } = prep;
     const abortCtl = new AbortController();
     const onClose = () => { if (!reply.raw.writableEnded) abortCtl.abort(); };
-    req.raw.on("close", onClose);
+    reply.raw.on("close", onClose);
 
     const turns = buildCopilotChatTurns(readyEvidence, historyWithoutCurrent, effectiveQuestion);
     const t0 = Date.now();
@@ -525,7 +525,7 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
         }
       } finally {
         activeGenerations = Math.max(0, activeGenerations - 1);
-        req.raw.off("close", onClose);
+        reply.raw.off("close", onClose);
         if (!reply.raw.writableEnded) reply.raw.end();
       }
       return reply;
@@ -549,7 +549,7 @@ export function registerCopilotRoutes(app: FastifyInstance, c: Ctx, scoped: Scop
       throw e;
     } finally {
       activeGenerations = Math.max(0, activeGenerations - 1);
-      req.raw.off("close", onClose);
+      reply.raw.off("close", onClose);
     }
   } });
 

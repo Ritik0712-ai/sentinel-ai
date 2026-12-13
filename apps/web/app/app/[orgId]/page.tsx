@@ -28,8 +28,10 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     setInts((await api("GET", `${base}/integrations`)).data?.integrations ?? []);
     setEvents((await api("GET", `${base}/events`)).data?.events ?? []);
     setIncidents((await api("GET", `${base}/incidents`)).data?.incidents ?? []);
-    setDash((await api("GET", `${base}/dashboard`)).data ?? null);
-    setPosture((await api("GET", `${base}/posture`)).data ?? null);
+    const dRes = await api("GET", `${base}/dashboard`);
+    setDash(dRes.ok ? dRes.data : null);
+    const pRes = await api("GET", `${base}/posture`);
+    setPosture(pRes.ok && pRes.data?.metrics ? pRes.data : null);
     setProposals((await api("GET", `${base}/responses`)).data?.proposals ?? []);
     const i = await api("GET", `${base}/invitations`);
     if (i.status === 403 && i.data?.error?.code === "mfa_required") setMfaNeeded(true);
@@ -135,7 +137,7 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
       <div><b>Alerts</b><br />{dash.alerts_total}</div>
       <div><b>Open incidents</b><br />{dash.open_incidents}</div>
       <div><b>Pending approvals</b><br />{dash.pending_proposals}</div>
-      {posture && <>
+      {posture?.metrics && <>
         <div><b>Security Posture</b><br />{posture.score}/100 ({posture.grade})</div>
         <div><b>Open Vulns (KEV)</b><br />{posture.metrics.vulnerabilities.critical + posture.metrics.vulnerabilities.high + posture.metrics.vulnerabilities.medium + posture.metrics.vulnerabilities.low} ({posture.metrics.vulnerabilities.kev} KEV)</div>
         <div><b>Telemetry Coverage</b><br />{posture.metrics.telemetry_coverage_pct}%</div>
