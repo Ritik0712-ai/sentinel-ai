@@ -3,16 +3,20 @@ import { z } from "zod";
 
 export const ALLOWED_EVENT_TYPES = [
   "authentication.success", "authentication.failure", "authentication.mfa_challenge",
+  "authentication.mfa_failure", "authentication.password_recovery",
   "authorization.denied", "authorization.role_changed", "authorization.permission_changed",
   "account.created", "account.suspended", "account.recovered",
   "session.created", "session.expired", "session.revoked",
   "api.rate_limit_exceeded", "api.access_denied",
-  "resource.accessed", "resource.modified", "resource.bulk_export",
+  "api.abnormal_volume", "api.restricted_endpoint_access", "api.suspicious_pattern",
+  "api.error_spike", "api.resource_consumption",
+  "resource.accessed", "resource.downloaded", "resource.modified", "resource.deleted",
+  "resource.bulk_export", "resource.public_shared", "resource.sharing_changed",
   "administration.configuration_changed", "administration.policy_changed",
   "integration.heartbeat", "integration.delivery_failure",
 ] as const;
 
-const SECRET_KEY_RE = /^(password|passwd|secret|token|api_?key|authorization|cookie|private_?key|credential|ssn|pin|cvv)$/i;
+const SECRET_KEY_RE = /^(password|passwd|secret|token|access_?token|refresh_?token|api_?key|authorization|bearer|jwt|cookie|session_?cookie|private_?key|credential|ssn|pin|cvv|credit_?card|card_?number|file_?content|file_?body|raw_?body)$/i;
 
 function checkDepth(v: unknown, depth = 0): boolean {
   if (depth > 5) return false;

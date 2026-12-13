@@ -21,18 +21,44 @@ export async function createIntegration(c: pg.PoolClient, a: { orgId: string; us
 
 export async function listIntegrations(c: pg.PoolClient, orgId: string, appId?: string) {
   const q = appId
-    ? "select i.id,i.application_id,i.environment_id,i.name,i.source_type,i.status,h.state as health_state,h.events_accepted,h.last_receipt_at from core.integrations i left join core.integration_health h on h.integration_id=i.id where i.organisation_id=$1 and i.application_id=$2 order by i.created_at desc"
-    : "select i.id,i.application_id,i.environment_id,i.name,i.source_type,i.status,h.state as health_state,h.events_accepted,h.last_receipt_at from core.integrations i left join core.integration_health h on h.integration_id=i.id where i.organisation_id=$1 order by i.created_at desc";
+    ? `select i.id,i.application_id,i.environment_id,i.name,i.source_type,i.status,
+              h.state as health_state,h.events_accepted,h.events_rejected,h.last_receipt_at,
+              h.last_heartbeat_at,h.last_rejected_at,h.last_rejection_reason,h.last_event_type
+       from core.integrations i left join core.integration_health h on h.integration_id=i.id
+       where i.organisation_id=$1 and i.application_id=$2 order by i.created_at desc`
+    : `select i.id,i.application_id,i.environment_id,i.name,i.source_type,i.status,
+              h.state as health_state,h.events_accepted,h.events_rejected,h.last_receipt_at,
+              h.last_heartbeat_at,h.last_rejected_at,h.last_rejection_reason,h.last_event_type
+       from core.integrations i left join core.integration_health h on h.integration_id=i.id
+       where i.organisation_id=$1 order by i.created_at desc`;
   return (await c.query(q, appId ? [orgId, appId] : [orgId])).rows;
 }
 
 export async function getIntegrationHealth(c: pg.PoolClient, orgId: string, id: string) {
   const r = await c.query(
-    `select i.id,i.name,i.status,h.state,h.events_accepted,h.last_receipt_at,h.last_heartbeat_at,h.updated_at
+    `select i.id,i.name,i.source_type,i.status,h.state,h.events_accepted,h.events_rejected,
+            h.last_receipt_at,h.last_heartbeat_at,h.last_rejected_at,h.last_rejection_reason,h.last_event_type,h.updated_at
      from core.integrations i join core.integration_health h on h.integration_id=i.id
      where i.organisation_id=$1 and i.id=$2`, [orgId, id]);
   if (!r.rows[0]) throw notFound();
   return r.rows[0];
+}
+
+export async function recordIntegrationRejection(pool: pg.Pool, p: IngestPrincipal, count: number, reason: string): Promise<void> {
+  try {
+    await withTenant(pool, { orgId: p.orgId }, async (cl) => {
+      await cl.query(
+        `update core.integration_health
+         set events_rejected = events_rejected + $2,
+             last_rejected_at = now(),
+             last_rejection_reason = $3,
+             state = case when state = 'awaiting_events' then 'degraded' else state end,
+             updated_at = now()
+         where organisation_id = $1 and integration_id = $4`,
+        [p.orgId, Math.max(1, count), reason.slice(0, 240), p.integrationId],
+      );
+    });
+  } catch { /* non-fatal diagnostic counter */ }
 }
 
 export async function evaluateIntegrationHealth(c: pg.PoolClient, orgId: string, id: string, staleAfterMinutes = 1440) {
@@ -255,12 +281,14 @@ export async function ingestEvents(pool: pg.Pool, p: IngestPrincipal, events: In
           [p.orgId, JSON.stringify({ event_id: internalEventId, receipt_id: receiptId, request_id: requestId })]);
         receipts.push({ id: receiptId, event_id: ev.event_id, status: "accepted", duplicate: false });
       }
+      const lastEventType = toInsert[toInsert.length - 1]!.ev.type;
       await cl.query(
         `update core.integration_health set last_receipt_at=now(),
            last_heartbeat_at = case when $2 then now() else last_heartbeat_at end,
+           last_event_type = $5,
            state='healthy', events_accepted = events_accepted + $3, updated_at=now()
          where organisation_id=$1 and integration_id=$4`,
-        [p.orgId, hasHeartbeat, toInsert.length, p.integrationId]);
+        [p.orgId, hasHeartbeat, toInsert.length, p.integrationId, lastEventType]);
     }
 
     return {

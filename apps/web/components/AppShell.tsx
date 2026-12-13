@@ -25,12 +25,13 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
   const base = `/app/${orgId}`;
   async function signOut() { await api("POST", "/api/auth/sign-out", {}); location.href = "/signin"; }
   const nav = [
-    { href: `${base}/copilot`, label: "✦ AI Copilot", highlight: true },
-    { href: base, label: "Overview" },
-    { href: `${base}/events`, label: "Events" },
-    { href: `${base}/rules`, label: "Rules & Context" },
-    { href: `${base}/knowledge`, label: "Knowledge RAG" },
-    { href: `${base}/responses`, label: "Responses & Policy" },
+    { href: `${base}/copilot`, label: "✦ AI Security Analyst", highlight: true },
+    { href: base, label: "Security Overview" },
+    { href: `${base}/integrations`, label: "Integrations" },
+    { href: `${base}/events`, label: "Event Explorer" },
+    { href: `${base}/rules`, label: "Rules & Analytics" },
+    { href: `${base}/knowledge`, label: "Knowledge Base" },
+    { href: `${base}/responses`, label: "Response Centre" },
     { href: `${base}/reports`, label: "Reports & Retention" },
     { href: "/account/security", label: "Account Security" },
     { href: "/platform", label: "Platform Ops" },

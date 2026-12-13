@@ -8,6 +8,7 @@ import * as sec from "../org/security.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
 import { ingestBatchSchema } from "./schema.js";
 import * as svc from "./service.js";
+import { buildIntegrationTemplates, EVENT_CATALOG } from "./templates.js";
 
 const uuid = z.string().uuid();
 
@@ -31,17 +32,49 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
       return { integrations: await svc.listIntegrations(cl, p.orgId, appId) };
     }) });
 
+  app.route({ method: "GET", url: `${O}/:orgId/integrations/templates`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async () => ({
+      ingest_endpoint: `${c.baseUrl.replace(/\/+$/, "")}/api/v1/ingest/events`,
+      templates: buildIntegrationTemplates(c.baseUrl),
+      event_catalog: EVENT_CATALOG,
+    })) });
+
   app.route({ method: "POST", url: `${O}/:orgId/integrations`, config: { access: "application.manage" }, handler: async (req, reply) =>
     scoped(c, req, "application.manage", async (cl, p) => {
       const b = z.object({
         application_id: uuid, environment_id: uuid, name: z.string().min(2).max(80),
-        source_type: z.enum(["typescript_sdk", "express", "nextjs", "rest_api", "webhook"]),
+        source_type: z.enum(["typescript_sdk", "express", "nextjs", "spring_boot", "fastapi", "django", "rest_api", "webhook"]),
       }).strict().safeParse(req.body);
       if (!b.success) throw new AppError(400, "invalid_body", "Invalid input");
       if (!(await apps.hasAppAccess(cl, p, b.data.application_id))) throw notFound();
       const res = await svc.createIntegration(cl, { orgId: p.orgId, userId: p.userId, appId: b.data.application_id, envId: b.data.environment_id, name: b.data.name, sourceType: b.data.source_type, requestId: req.id });
       return reply.code(201).send(res);
     }) });
+
+  app.route({ method: "POST", url: `${O}/:orgId/integrations/:id/test-event`, config: { access: "application.manage" }, handler: async (req, reply) => {
+    const target = await scoped(c, req, "application.manage", async (cl, p) => {
+      const id = uuid.safeParse((req.params as { id: string }).id);
+      if (!id.success) throw notFound();
+      const r = await cl.query<{ id: string; application_id: string; environment_id: string; status: string }>(
+        "select id, application_id, environment_id, status from core.integrations where organisation_id=$1 and id=$2",
+        [p.orgId, id.data],
+      );
+      const row = r.rows[0];
+      if (!row || !(await apps.hasAppAccess(cl, p, row.application_id))) throw notFound();
+      if (row.status !== "active") throw new AppError(409, "integration_not_active", "Integration must be active to send a test heartbeat");
+      return { orgId: p.orgId, appId: row.application_id, envId: row.environment_id, integrationId: row.id, credentialId: "wizard-test" };
+    });
+    const res = await svc.ingestEvents(c.pool, target, [{
+      schema_version: "1.0",
+      event_id: `wizard-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      occurred_at: new Date().toISOString(),
+      type: "integration.heartbeat",
+      outcome: "success",
+      attributes: { synthetic: true, source: "integration_wizard_connectivity_test" },
+    }], req.id);
+    if (res.body.accepted > 0) c.onWorkQueued?.();
+    return reply.code(res.statusCode).send(res.body);
+  } });
 
   app.route({ method: "GET", url: `${O}/:orgId/integrations/:id/health`, config: { access: "application.read" }, handler: async (req) =>
     scoped(c, req, "application.read", async (cl, p) => {
@@ -94,6 +127,10 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
     const p = await requireIngestPrincipal(c, req);
     const parsed = ingestBatchSchema.safeParse(req.body);
     if (!parsed.success) {
+      const rawEvents = (req.body as { events?: unknown[] } | null)?.events;
+      const count = Array.isArray(rawEvents) ? Math.max(1, rawEvents.length) : 1;
+      const firstIssue = parsed.error.issues[0];
+      await svc.recordIntegrationRejection(c.pool, p, count, firstIssue ? `${firstIssue.path.join(".")}: ${firstIssue.message}` : "invalid_events");
       throw new AppError(400, "invalid_events", "Event validation failed", parsed.error.issues.map((i) => ({ field: i.path.join("."), reason: i.message })));
     }
     const hardLimitMb = c.env?.DB_STORAGE_HARD_LIMIT_MB ?? 450;
