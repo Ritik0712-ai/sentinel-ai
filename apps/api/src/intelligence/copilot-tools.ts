@@ -26,7 +26,7 @@ export function translateEventQueryToFilters(question: string): {
   if (/\b(fail|failed|brute|invalid login|wrong password)\b/.test(q)) types.push("authentication.failure");
   if (/\b(login|sign.?in|auth)\b/.test(q) && /\b(success|succeeded)\b/.test(q)) types.push("authentication.success");
   if (/\b(mfa|totp|2fa)\b/.test(q)) types.push("authentication.mfa_failure", "authentication.mfa_challenge");
-  if (/\b(403|denied|forbidden|unauthori[sz]ed|permission)\b/.test(q)) types.push("authorization.denied", "api.access_denied");
+  if (/\b(403s?|denied|forbidden|unauthori[sz]ed|permission)\b/.test(q)) types.push("authorization.denied", "api.access_denied");
   if (/\b(429|rate.?limit|throttl|abuse|burst)\b/.test(q)) types.push("api.rate_limit_exceeded", "api.abnormal_volume");
   if (/\b(5xx|500|error spike|crash)\b/.test(q)) types.push("api.error_spike");
   if (/\b(admin|restricted|probing)\b/.test(q)) types.push("api.restricted_endpoint_access");

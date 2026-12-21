@@ -288,7 +288,7 @@ export function registerDetectionStudioRoutes(app: FastifyInstance, c: Ctx, scop
       const r = await cl.query(
         `update incidents.incidents
          set false_positive=$3, false_positive_reason=$4,
-             status=case when $3 then 'closed' else status end, updated_at=now()
+             status=case when $3 then 'false_positive' else status end, updated_at=now()
          where organisation_id=$1 and id=$2 returning id, status, false_positive, false_positive_reason`,
         [p.orgId, id.data, b.data.false_positive, b.data.reason],
       );
