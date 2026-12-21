@@ -16,6 +16,7 @@ export function testEnv() {
   return loadEnv({
     ...process.env,
     PUBLIC_BASE_URL: ORIGIN,
+    TRUSTED_PROXY: "true",
     DATABASE_URL: process.env.DATABASE_URL,
     APP_DATABASE_URL: process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL,
     // Strictly isolate automated tests & CI from real external SMTP delivery (never touch Gmail in tests).
@@ -112,7 +113,11 @@ export async function enrolTotp(c: Client): Promise<{ secret: string; backupCode
   const en = await c.req("POST", "/api/auth/two-factor/enable", { password: GOOD_PW });
   if (en.status !== 200) throw new Error("2fa enable " + JSON.stringify(en.json));
   const secret = new URL(en.json.totpURI).searchParams.get("secret")!;
-  const v = await c.req("POST", "/api/auth/two-factor/verify-totp", { code: totp(secret) });
+  let v = await c.req("POST", "/api/auth/two-factor/verify-totp", { code: totp(secret) });
+  if (v.status !== 200) {
+    // Retry once if the call straddled a 30-second TOTP step boundary
+    v = await c.req("POST", "/api/auth/two-factor/verify-totp", { code: totp(secret, Date.now()) });
+  }
   if (v.status !== 200) throw new Error("2fa verify " + JSON.stringify(v.json));
   return { secret, backupCodes: en.json.backupCodes ?? [] };
 }
