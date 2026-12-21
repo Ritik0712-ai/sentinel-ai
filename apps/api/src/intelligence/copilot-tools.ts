@@ -40,8 +40,8 @@ export function translateEventQueryToFilters(question: string): {
   else if (/\b(success|succeeded|created|shared)\b/.test(q)) outcome = "success";
 
   let hours = 24;
-  const hMatch = q.match(/(\d+)\s*(hour|hr|h)\b/);
-  const dMatch = q.match(/(\d+)\s*(day|d)\b/);
+  const hMatch = q.match(/(\d+)\s*(hours?|hrs?|h)\b/);
+  const dMatch = q.match(/(\d+)\s*(days?|d)\b/);
   if (hMatch) hours = Math.min(720, Math.max(1, Number(hMatch[1])));
   else if (dMatch) hours = Math.min(720, Math.max(1, Number(dMatch[1]) * 24));
   else if (/\b(week|7\s*days)\b/.test(q)) hours = 168;

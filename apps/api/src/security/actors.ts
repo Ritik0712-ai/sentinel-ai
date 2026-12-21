@@ -118,11 +118,11 @@ export function registerActorSearchComplianceRoutes(app: FastifyInstance, c: Ctx
         for (const a of actors.rows) results.push({ kind: "actor", id: a.actor_id, title: a.actor_id, subtitle: `${a.n} event(s)`, href: `/app/${p.orgId}/actors/${encodeURIComponent(a.actor_id)}` });
       }
 
-      const rules = (await cl.query<{ id: string; name: string; severity: string }>(
-        "select id, name, severity from incidents.detection_rules where id ilike $1 or name ilike $1 limit 5",
+      const rules = (await cl.query<{ id: string; name: string; default_severity: string }>(
+        "select id, name, default_severity from incidents.detection_rules where id ilike $1 or name ilike $1 limit 5",
         [pat],
       )).rows;
-      for (const r of rules) results.push({ kind: "rule", id: r.id, title: `${r.id}: ${r.name}`, subtitle: r.severity, href: `/app/${p.orgId}/rules` });
+      for (const r of rules) results.push({ kind: "rule", id: r.id, title: `${r.id}: ${r.name}`, subtitle: r.default_severity, href: `/app/${p.orgId}/rules` });
 
       return { results };
     }) });
