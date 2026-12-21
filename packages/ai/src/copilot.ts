@@ -14,7 +14,8 @@ export interface CopilotScope {
 export type CitationKind =
   | "incident" | "alert" | "event" | "application" | "integration"
   | "knowledge" | "policy" | "response" | "audit" | "report"
-  | "vulnerability" | "web_finding" | "dlp_policy";
+  | "vulnerability" | "web_finding" | "dlp_policy"
+  | "endpoint_device" | "endpoint_finding";
 
 export interface CitationItem {
   ref: string;
@@ -129,13 +130,67 @@ export async function retrieveCopilotEvidence(
   const lines: string[] = [];
   lines.push(`Scope: ${scope.kind}`);
 
+  async function appendEndpointEvidence(): Promise<boolean> {
+    if (scope.kind !== "organisation") return false;
+    let found = false;
+    try {
+      const devs = (await c.query<{
+        id: string; hostname: string; display_name: string; os_family: string;
+        os_version: string | null; status: string; last_heartbeat_at: string | null; blind_spots: unknown;
+      }>(
+        `select id, hostname, display_name, os_family, os_version, status, last_heartbeat_at::text, blind_spots
+         from endpoint.devices where organisation_id=$1 order by updated_at desc limit 8`,
+        [orgId],
+      )).rows;
+      if (devs.length > 0) {
+        found = true;
+        lines.push(`\n## Deterministic Enrolled Endpoint Devices (${devs.length})`);
+        devs.forEach((d, idx) => {
+          const ref = `DEV-${idx + 1}`;
+          const bsCount = Array.isArray(d.blind_spots) ? d.blind_spots.length : 0;
+          const snippet = `${d.display_name} (${d.hostname}) — OS: ${d.os_family} ${d.os_version ?? ""}, Status: ${d.status}, Last heartbeat: ${d.last_heartbeat_at?.slice(0, 19) ?? "never"}, Blind spots: ${bsCount}`;
+          addCite({ ref, id: d.id, kind: "endpoint_device", label: `Device: ${d.display_name} (${d.status})`, href: `/app/${orgId}/endpoints`, snippet });
+          lines.push(`[${ref}] ${snippet}`);
+        });
+      }
+      const epFindings = (await c.query<{
+        id: string; category: string; check_code: string; title: string; severity: string;
+        confidence: string; status: string; mitre_attack_ref: string | null; hostname: string;
+      }>(
+        `select f.id, f.category, f.check_code, f.title, f.severity, f.confidence, f.status, f.mitre_attack_ref, d.hostname
+         from endpoint.os_findings f
+         join endpoint.devices d on d.id = f.device_id
+         where f.organisation_id=$1 and f.status in ('open', 'acknowledged')
+         order by case f.severity when 'critical' then 1 when 'high' then 2 when 'medium' then 3 when 'low' then 4 else 5 end,
+                  f.last_observed_at desc
+         limit 12`,
+        [orgId],
+      )).rows;
+      if (epFindings.length > 0) {
+        found = true;
+        lines.push(`\n## Deterministic Open Endpoint Security Findings (${epFindings.length})`);
+        epFindings.forEach((f, idx) => {
+          const ref = `EP-${idx + 1}`;
+          const mitre = f.mitre_attack_ref ? ` [${f.mitre_attack_ref}]` : "";
+          const snippet = `${f.severity.toUpperCase()} (${f.category}, confidence=${f.confidence})${mitre} on ${f.hostname}: ${f.title}`;
+          addCite({ ref, id: f.id, kind: "endpoint_finding", label: `Endpoint: ${f.title.slice(0, 48)}`, href: `/app/${orgId}/endpoints`, snippet });
+          lines.push(`[${ref}] ${snippet}`);
+        });
+      }
+    } catch {
+      // Endpoint schema may not exist in older isolated test snapshots; fail gracefully without breaking app copilot.
+    }
+    return found;
+  }
+
   if (scopedAppIds.length === 0) {
     lines.push("Authorised applications in scope: 0 (no applications registered or granted to your role).");
+    const hasEndpointEvidence = await appendEndpointEvidence();
     return {
       promptContext: lines.join("\n"),
       registryByRef,
       registryById,
-      hasEvidence: false,
+      hasEvidence: hasEndpointEvidence,
       accessScope: { source_app_ids: [], used_audit: false, used_reports: false, enforced: true },
     };
   }
@@ -398,9 +453,12 @@ export async function retrieveCopilotEvidence(
     });
   }
 
+  // 12. R3.7 Endpoint & Device Security Intelligence (Devices, Open Ports, FIM, OS Config, Availability)
+  const hasEndpointEvidence = await appendEndpointEvidence();
+
   const primaryIncidentId = incidents[0]?.id;
   const compromisedActor = alertRows.find((a) => a.actor_id)?.actor_id ?? recentEvents.find((e) => e.outcome === "failure" && e.actor_id)?.actor_id ?? undefined;
-  const hasEvidence = incidents.length > 0 || alertRows.length > 0 || recentEvents.length > 0 || hasR2Evidence;
+  const hasEvidence = incidents.length > 0 || alertRows.length > 0 || recentEvents.length > 0 || hasR2Evidence || hasEndpointEvidence;
 
   return {
     promptContext: lines.join("\n"),

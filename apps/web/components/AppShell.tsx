@@ -28,6 +28,7 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
   const nav = [
     { href: `${base}/copilot`, label: "✦ AI Security Analyst", highlight: true },
     { href: base, label: "Security Overview" },
+    { href: `${base}/endpoints`, label: "Endpoints & Devices" },
     { href: `${base}/integrations`, label: "Integrations" },
     { href: `${base}/events`, label: "Event Explorer" },
     { href: `${base}/rules`, label: "Rules & Analytics" },

@@ -15,6 +15,7 @@ export function CommandPalette({ orgId }: { orgId: string }) {
   const quickLinks: SearchHit[] = [
     { kind: "page", id: "ai", title: "AI Security Analyst (Copilot)", subtitle: "Ask security questions across your workspace", href: `${base}/copilot` },
     { kind: "page", id: "ov", title: "Security Overview & Posture", subtitle: "KPIs, posture score, and remediation priorities", href: base },
+    { kind: "page", id: "ep", title: "Endpoints & Devices (Local-First EDR)", subtitle: "Enrolled hosts, listening ports, FIM, OS config & safe responses", href: `${base}/endpoints` },
     { kind: "page", id: "ev", title: "Event Explorer (NL Search)", subtitle: "Inspect and query security telemetry", href: `${base}/events` },
     { kind: "page", id: "ru", title: "Detection Rules, Rule Studio & UEBA", subtitle: "22 OWASP/MITRE rules, custom rules & suppressions", href: `${base}/rules` },
     { kind: "page", id: "vu", title: "Vulnerabilities, SBOM & CI Scanner", subtitle: "CVEs, CISA KEVs, SLAs & package upgrades", href: `${base}/vulnerabilities` },
