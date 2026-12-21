@@ -14,6 +14,6 @@
 | B11 | RESOLVED: Neon Free DB (`sentinel-ai-beta`), Cloudflare Workers AI, Gmail REST API (`gmail.send`), Render Free (`sentinel-ai-api-13do.onrender.com`), and Vercel Hobby (`sentinel-ai-beta-wheat.vercel.app`) ALL PROVISIONED & LIVE-VERIFIED (`HOSTED_BROWSER_E2E_PASS`, zero existing deployments modified) | None for restricted hosted beta | Credentials stored in local `0600` git-ignored `.secrets/*.env` |
 | B12 | Local Docker Desktop daemon is currently stopped on host Mac | `apps/api/src/endpoint/endpoint.int.test.ts` could not run locally against Docker PG17 (unit + agent tests & full monorepo build/typecheck passed) | Start Docker Desktop (`open -a Docker`) or push `feat/sentinel-3.0-local-endpoint` to run GitHub Actions PG17 CI |
 | B13 | Ubuntu Linux and Windows 11 hosts not available in this macOS M2 environment | `collectors/linux.py`, `collectors/windows.py`, and `scripts/install-local.ps1` are unverified on native Linux/Windows hosts | Test on real Ubuntu & Windows 11 hosts before marking those platforms verified in `docs/PLATFORM_SUPPORT.md` |
-| B14 | Open-source `LICENSE` file not yet selected by repository owner | Repository has no `LICENSE` file | Owner selects Apache-2.0 or MIT (recommended in `docs/PLATFORM_SUPPORT.md`) |
+| B14 | RESOLVED: Owner approved **Apache-2.0**; `LICENSE` added at repository root | None | Apache License 2.0 active in `LICENSE` |
 
 Block affected task only. Record concrete failing operation, evidence, workaround and next check; remove only when verified. No payment workaround.

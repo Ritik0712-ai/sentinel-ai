@@ -14,5 +14,5 @@
 - It does **not** claim enterprise-grade antivirus, kernel-level real-time process blocking, or complete malware protection.
 - Periodic process snapshots are explicitly labeled `periodic_snapshot` and cannot observe ultra-short-lived processes between polling intervals.
 
-## Proposed Open-Source License (Pending Owner Approval)
-No `LICENSE` file has been created automatically. For a local-first, security-focused open-source platform, we recommend **Apache License 2.0** (explicit patent grant + permissive commercial and self-hosted adoption) or **MIT License** (minimal permissive terms). Once approved by the repository owner, add the chosen `LICENSE` file at the repository root.
+## Open-Source License
+Sentinel AI is licensed under the **Apache License 2.0** (see [LICENSE](../LICENSE)).
