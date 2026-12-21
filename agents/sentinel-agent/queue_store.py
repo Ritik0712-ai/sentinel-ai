@@ -51,12 +51,13 @@ class BoundedEventQueue:
         if not events:
             return 0
         existing = self.read_all()
-        seen_ids = {e.get("event_id") for e in existing}
+        seen_ids = {e.get("external_event_id") or e.get("event_id") for e in existing}
         added = 0
         for ev in events:
-            if ev.get("event_id") not in seen_ids:
+            eid = ev.get("external_event_id") or ev.get("event_id")
+            if eid not in seen_ids:
                 existing.append(ev)
-                seen_ids.add(ev.get("event_id"))
+                seen_ids.add(eid)
                 added += 1
         self._write_all(existing)
         return added

@@ -71,24 +71,32 @@ def build_cycle_events(state_dir: str, include_inventory: bool = True) -> tuple[
     col = get_collector()
     host = col.collect_host_info()
     ports, port_blinds = col.collect_listening_ports()
+    conns, conn_blinds = col.collect_network_connections(limit=80) if hasattr(col, "collect_network_connections") else ([], [])
     procs, proc_blinds = col.collect_process_snapshot(limit=60)
     configs, cfg_blinds = col.collect_security_config()
-    blind_spots = list(dict.fromkeys(port_blinds + proc_blinds + cfg_blinds))
+    blind_spots = list(dict.fromkeys(port_blinds + conn_blinds + proc_blinds + cfg_blinds))
 
     events: list[dict[str, Any]] = []
     now = utc_now()
 
     events.append({
-        "event_id": str(uuid.uuid4()),
+        "external_event_id": f"hb-{uuid.uuid4().hex[:16]}",
+        "schema_version": "1.0",
         "occurred_at": now,
         "event_type": "device.heartbeat",
         "severity": "info",
         "summary": f"Heartbeat from {socket.gethostname()} ({host.get('os_version')})",
         "payload": {
             "agent_version": AGENT_VERSION,
-            "host": host,
+            "os_version": host.get("os_version"),
+            "kernel_version": host.get("kernel_version"),
+            "architecture": host.get("architecture"),
+            "hardware_model": host.get("hardware_model"),
+            "memory_gb": host.get("memory_gb"),
+            "running_as_root": host.get("running_as_root"),
             "capabilities": {
                 "ports": True,
+                "network_connections": hasattr(col, "collect_network_connections"),
                 "processes": "periodic_snapshot",
                 "security_config": len(configs) > 0,
                 "fim": True,
@@ -99,43 +107,89 @@ def build_cycle_events(state_dir: str, include_inventory: bool = True) -> tuple[
     })
 
     events.append({
-        "event_id": str(uuid.uuid4()),
+        "external_event_id": f"ports-{uuid.uuid4().hex[:16]}",
+        "schema_version": "1.0",
         "occurred_at": now,
-        "event_type": "network.listening_ports",
+        "event_type": "network.ports_snapshot",
         "severity": "info",
         "summary": f"Observed {len(ports)} listening port(s)",
         "payload": {"ports": ports[:120]},
     })
 
     events.append({
-        "event_id": str(uuid.uuid4()),
+        "external_event_id": f"conns-{uuid.uuid4().hex[:16]}",
+        "schema_version": "1.0",
+        "occurred_at": now,
+        "event_type": "network.connections_snapshot",
+        "severity": "info",
+        "summary": f"Observed {len(conns)} active established TCP connection(s)",
+        "payload": {"connections": conns[:80]},
+    })
+
+    norm_procs = [
+        {
+            "pid": pr.get("pid"),
+            "ppid": pr.get("ppid"),
+            "name": pr.get("name"),
+            "executable_path": pr.get("executable_path"),
+            "privilege_level": pr.get("privilege", "user"),
+            "cpu_pct": pr.get("cpu_percent", 0.0),
+            "mem_pct": pr.get("mem_percent", 0.0),
+            "collection_method": "periodic_snapshot",
+        }
+        for pr in procs[:60]
+    ]
+    events.append({
+        "external_event_id": f"procs-{uuid.uuid4().hex[:16]}",
+        "schema_version": "1.0",
         "occurred_at": now,
         "event_type": "process.snapshot",
         "severity": "info",
-        "summary": f"Periodic snapshot of {len(procs)} active process(es)",
-        "payload": {"collection_method": "periodic_snapshot", "processes": procs[:60]},
+        "summary": f"Periodic snapshot of {len(norm_procs)} active process(es)",
+        "payload": {"collection_method": "periodic_snapshot", "processes": norm_procs},
     })
 
     if configs:
+        cfg_payload: dict[str, Any] = {"checks": configs}
+        for chk in configs:
+            code = str(chk.get("check_code", "")).upper()
+            ev = chk.get("evidence") or {}
+            if "FIREWALL" in code and isinstance(ev.get("enabled"), bool):
+                cfg_payload["firewall_enabled"] = ev["enabled"]
+            elif ("FILEVAULT" in code or "ENCRYPT" in code) and isinstance(ev.get("enabled"), bool):
+                cfg_payload["disk_encryption_enabled"] = ev["enabled"]
+            elif "GATEKEEPER" in code and isinstance(ev.get("enabled"), bool):
+                cfg_payload["gatekeeper_enabled"] = ev["enabled"]
         events.append({
-            "event_id": str(uuid.uuid4()),
+            "external_event_id": f"cfg-{uuid.uuid4().hex[:16]}",
+            "schema_version": "1.0",
             "occurred_at": now,
-            "event_type": "config.security_assessment",
+            "event_type": "config.security_snapshot",
             "severity": "info",
             "summary": f"Evaluated {len(configs)} OS security configuration check(s)",
-            "payload": {"checks": configs},
+            "payload": cfg_payload,
         })
 
     if include_inventory:
         sw = col.collect_software_inventory(limit=120)
         if sw:
+            norm_sw = [
+                {
+                    "name": item.get("package_name") or item.get("name"),
+                    "version": item.get("installed_version") or item.get("version"),
+                    "ecosystem": item.get("ecosystem", "Homebrew"),
+                }
+                for item in sw
+                if (item.get("package_name") or item.get("name")) and (item.get("installed_version") or item.get("version"))
+            ]
             events.append({
-                "event_id": str(uuid.uuid4()),
+                "external_event_id": f"sw-{uuid.uuid4().hex[:16]}",
+                "schema_version": "1.0",
                 "occurred_at": now,
-                "event_type": "inventory.software",
+                "event_type": "software.inventory_snapshot",
                 "severity": "info",
-                "summary": f"Collected {len(sw)} installed software package(s)",
-                "payload": {"packages": sw},
+                "summary": f"Collected {len(norm_sw)} installed software package(s)",
+                "payload": {"packages": norm_sw},
             })
 
     # File Integrity Monitoring (ONLY explicitly authorised paths)
@@ -151,7 +205,8 @@ def build_cycle_events(state_dir: str, include_inventory: bool = True) -> tuple[
             changes = fim_mod.diff_fim_snapshots(prev_snap, cur_snap)
             for ch in changes[:100]:
                 events.append({
-                    "event_id": str(uuid.uuid4()),
+                    "external_event_id": f"fim-{uuid.uuid4().hex[:16]}",
+                    "schema_version": "1.0",
                     "occurred_at": now,
                     "event_type": ch["event_type"],
                     "severity": "high" if ch["event_type"] in ("fim.modified", "fim.deleted") else "medium",
@@ -161,14 +216,15 @@ def build_cycle_events(state_dir: str, include_inventory: bool = True) -> tuple[
             if changes:
                 save_json_secure(fim_baseline_path, cur_snap)
 
-    return events, {"host": host, "ports_count": len(ports), "processes_count": len(procs), "blind_spots": blind_spots}
+    return events, {"host": host, "ports_count": len(ports), "connections_count": len(conns), "processes_count": len(procs), "blind_spots": blind_spots}
 
 
 def flush_queue(state_dir: str) -> tuple[int, str]:
     creds = load_json(os.path.join(state_dir, "credentials.json"), None)
     if not creds:
         return 0, "not_enrolled"
-    endpoint = creds["endpoint"].rstrip("/") + "/api/v1/endpoint/ingest"
+    raw_ep = creds["endpoint"].rstrip("/")
+    endpoint = raw_ep if raw_ep.endswith("/api/v1/endpoint/ingest") else f"{raw_ep}/api/v1/endpoint/ingest"
     token = creds["device_token"]
     q = BoundedEventQueue(os.path.join(state_dir, "queue.jsonl"))
     sent_total = 0
@@ -176,7 +232,10 @@ def flush_queue(state_dir: str) -> tuple[int, str]:
         batch = q.peek_batch(50)
         if not batch:
             break
-        body = json.dumps({"events": batch}).encode("utf-8")
+        payload_obj: dict[str, Any] = {"agent_version": AGENT_VERSION, "events": batch}
+        if creds.get("device_id"):
+            payload_obj["device_id"] = creds["device_id"]
+        body = json.dumps(payload_obj).encode("utf-8")
         req = urllib.request.Request(
             endpoint,
             data=body,
@@ -205,8 +264,9 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_enr = sub.add_parser("enroll", help="Store scoped device credential (0600)")
-    p_enr.add_argument("--endpoint", default="http://127.0.0.1:4000")
-    p_enr.add_argument("--device-token", required=True)
+    p_enr.add_argument("--endpoint", "--api-url", dest="endpoint", default="http://127.0.0.1:4000")
+    p_enr.add_argument("--device-token", "--token", dest="device_token", required=True)
+    p_enr.add_argument("--device-id", dest="device_id", default=None)
 
     sub.add_parser("once", help="Collect one cycle and flush to Sentinel")
     p_run = sub.add_parser("run", help="Run continuous collection loop")
@@ -232,6 +292,7 @@ def main() -> int:
         save_json_secure(os.path.join(sd, "credentials.json"), {
             "endpoint": args.endpoint.rstrip("/"),
             "device_token": args.device_token.strip(),
+            "device_id": args.device_id.strip() if args.device_id else None,
             "enrolled_at": utc_now(),
         })
         print(f"Enrolled device credentials securely at {os.path.join(sd, 'credentials.json')} (mode 0600).")

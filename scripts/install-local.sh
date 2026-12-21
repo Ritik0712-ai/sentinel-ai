@@ -64,8 +64,8 @@ OLLAMA_EMBED_MODEL=all-minilm
 MAIL_PROVIDER=mailpit
 SMTP_HOST=127.0.0.1
 SMTP_PORT=1025
-SMTP_SECURE=false
-MAIL_FROM=Sentinel AI Local <no-reply@sentinel.local>
+SMTP_SECURE=true
+MAIL_FROM="Sentinel AI Local <no-reply@sentinel.local>"
 EOF
   chmod 600 .env
   echo "Created loopback-only .env (mode 0600)."
@@ -78,6 +78,11 @@ DB_URL_LINE="$(grep -E '^DATABASE_URL=' .env | head -n 1 || true)"
 if [[ "$DB_URL_LINE" != *"127.0.0.1"* && "$DB_URL_LINE" != *"localhost"* ]]; then
   echo "ERROR: Refusing to run local installer migrations against a non-loopback DATABASE_URL."
   exit 1
+fi
+
+if [[ "${SENTINEL_INSTALL_ENV_ONLY:-0}" == "1" ]]; then
+  echo "Preflight and loopback .env verification complete (SENTINEL_INSTALL_ENV_ONLY=1)."
+  exit 0
 fi
 
 # 3. Install Node dependencies & build monorepo

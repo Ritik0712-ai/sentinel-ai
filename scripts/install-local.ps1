@@ -37,7 +37,7 @@ OLLAMA_EMBED_MODEL=all-minilm
 MAIL_PROVIDER=mailpit
 SMTP_HOST=127.0.0.1
 SMTP_PORT=1025
-SMTP_SECURE=false
+SMTP_SECURE=true
 MAIL_FROM=Sentinel AI Local <no-reply@sentinel.local>
 "@ | Set-Content -Path ".env" -Encoding UTF8
   Write-Host "Created loopback-only .env."

@@ -3,6 +3,7 @@ import { z } from "zod";
 export const ENDPOINT_EVENT_TYPES = [
   "device.heartbeat",
   "network.ports_snapshot",
+  "network.connections_snapshot",
   "process.snapshot",
   "config.security_snapshot",
   "software.inventory_snapshot",

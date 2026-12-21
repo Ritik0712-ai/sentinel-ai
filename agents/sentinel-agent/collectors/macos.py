@@ -125,6 +125,44 @@ def collect_listening_ports() -> tuple[list[dict[str, Any]], list[str]]:
     return ports, blind_spots
 
 
+def collect_network_connections(limit: int = 80) -> tuple[list[dict[str, Any]], list[str]]:
+    """Collect active ESTABLISHED TCP connections for the current user (non-root safe)."""
+    conns: list[dict[str, Any]] = []
+    blind_spots: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    rc, out = _run(["lsof", "-nP", "-iTCP", "-sTCP:ESTABLISHED"], timeout=6.0)
+    if rc != 0:
+        blind_spots.append("Active network connection snapshot unavailable via lsof.")
+        return conns, blind_spots
+
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 9:
+            continue
+        proc_name, pid_str = parts[0], parts[1]
+        conn_field = parts[8]
+        if "->" not in conn_field:
+            continue
+        local_ep, remote_ep = conn_field.split("->", 1)
+        key = (proc_name, local_ep, remote_ep)
+        if key in seen:
+            continue
+        seen.add(key)
+        conns.append({
+            "protocol": "tcp",
+            "state": "ESTABLISHED",
+            "local_endpoint": local_ep[:120],
+            "remote_endpoint": remote_ep[:120],
+            "is_loopback": remote_ep.startswith("127.0.0.1:") or remote_ep.startswith("[::1]:"),
+            "pid": int(pid_str) if pid_str.isdigit() else None,
+            "process_name": proc_name[:80],
+        })
+        if len(conns) >= limit:
+            break
+    return conns, blind_spots
+
+
 def collect_process_snapshot(limit: int = 80) -> tuple[list[dict[str, Any]], list[str]]:
     """
     Periodic process snapshot (explicitly NOT real-time kernel execve tracing).

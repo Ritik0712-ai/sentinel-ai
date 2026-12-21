@@ -69,15 +69,22 @@ interface OverviewPayload {
     open_findings: number;
     critical_or_high_findings: number;
     pending_responses: number;
+    listening_ports?: number;
+    active_connections?: number;
+    software_packages?: number;
   };
   devices: EndpointDevice[];
   findings: EndpointFinding[];
   recent_events: EndpointEvent[];
   response_proposals: EndpointResponse[];
+  latest_ports?: Array<{ hostname: string; protocol: string; port: number; bind_address: string; bind_scope: string; process_name?: string; pid?: number | null }>;
+  latest_connections?: Array<{ hostname: string; protocol: string; state: string; local_endpoint: string; remote_endpoint: string; is_loopback?: boolean; process_name?: string; pid?: number | null }>;
+  latest_processes?: Array<{ hostname: string; pid?: number; name: string; executable_path?: string; privilege_level?: string; cpu_pct?: number; mem_pct?: number }>;
+  software_inventory?: Array<{ id: string; hostname: string; package_name: string; installed_version: string; ecosystem: string; last_seen_at: string }>;
   ingest_endpoint: string;
 }
 
-type Tab = "devices" | "findings" | "responses" | "events";
+type Tab = "devices" | "findings" | "network" | "processes" | "software" | "responses" | "events";
 
 function errMsg(r: { data?: unknown }, fallback: string): string {
   const e = (r.data as { error?: { message?: string } } | null)?.error?.message;
@@ -276,10 +283,13 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
 
       {/* Tabs */}
       <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-        {(["devices", "findings", "responses", "events"] as Tab[]).map((t) => (
+        {(["devices", "findings", "network", "processes", "software", "responses", "events"] as Tab[]).map((t) => (
           <button key={t} className={tab === t ? "" : "sec"} onClick={() => setTab(t)}>
             {t === "devices" ? `Devices (${data?.devices.length ?? 0})` :
              t === "findings" ? `Findings (${data?.findings.length ?? 0})` :
+             t === "network" ? `Ports & Connections (${(data?.latest_ports?.length ?? 0)}/${(data?.latest_connections?.length ?? 0)})` :
+             t === "processes" ? `Processes (${data?.latest_processes?.length ?? 0})` :
+             t === "software" ? `Software (${data?.software_inventory?.length ?? 0})` :
              t === "responses" ? `Safe Responses (${data?.response_proposals.length ?? 0})` :
              `Telemetry Feed (${data?.recent_events.length ?? 0})`}
           </button>
@@ -414,6 +424,77 @@ python3 agents/sentinel-agent/sentinel_agent.py once`}
                     {f.status !== "resolved" && <button className="sec" onClick={() => updateFinding(f.id, "resolved")}>Mark Resolved</button>}
                     {f.status !== "false_positive" && <button className="sec" onClick={() => updateFinding(f.id, "false_positive")}>False Positive</button>}
                   </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : tab === "network" ? (
+        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Listening Ports ({data?.latest_ports?.length ?? 0})</h2>
+            <p className="sub">Observed listening sockets from the latest agent snapshot. An open port is not automatically a vulnerability.</p>
+            {(data?.latest_ports?.length ?? 0) === 0 ? (
+              <p className="sub">No listening port snapshots reported yet.</p>
+            ) : (
+              <div style={{ display: "grid", gap: 6, maxHeight: 420, overflowY: "auto" }}>
+                {data!.latest_ports!.map((p, i) => (
+                  <div key={i} style={{ borderBottom: "1px solid var(--border, #2a3342)", paddingBottom: 6, fontSize: 13 }}>
+                    <span className="badge" style={{ marginRight: 6 }}>{p.protocol.toUpperCase()}/{p.port}</span>
+                    <span className="badge" style={{ marginRight: 6 }}>{p.bind_scope}</span>
+                    <strong>{p.process_name ?? "unknown"}</strong> <span className="sub">({p.bind_address} · {p.hostname})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Active Network Connections ({data?.latest_connections?.length ?? 0})</h2>
+            <p className="sub">Observed ESTABLISHED TCP connections for the current user (non-root safe).</p>
+            {(data?.latest_connections?.length ?? 0) === 0 ? (
+              <p className="sub">No active connection snapshots reported yet.</p>
+            ) : (
+              <div style={{ display: "grid", gap: 6, maxHeight: 420, overflowY: "auto" }}>
+                {data!.latest_connections!.map((c, i) => (
+                  <div key={i} style={{ borderBottom: "1px solid var(--border, #2a3342)", paddingBottom: 6, fontSize: 12 }}>
+                    <span className="badge" style={{ marginRight: 6 }}>{c.is_loopback ? "loopback" : "external"}</span>
+                    <strong>{c.process_name ?? "unknown"}</strong>: <code>{c.local_endpoint}</code> → <code>{c.remote_endpoint}</code>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : tab === "processes" ? (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>Process Snapshot ({data?.latest_processes?.length ?? 0})</h2>
+          <p className="sub">Periodic process snapshots (never collects raw command lines or environment variables; short-lived processes between intervals may not appear).</p>
+          {(data?.latest_processes?.length ?? 0) === 0 ? (
+            <p className="sub">No process snapshots reported yet.</p>
+          ) : (
+            <div style={{ display: "grid", gap: 6, maxHeight: 480, overflowY: "auto" }}>
+              {data!.latest_processes!.map((pr, i) => (
+                <div key={i} style={{ borderBottom: "1px solid var(--border, #2a3342)", paddingBottom: 6, fontSize: 13 }}>
+                  <span className="badge" style={{ marginRight: 6 }}>{pr.privilege_level ?? "user"}</span>
+                  <strong>{pr.name}</strong> (PID {pr.pid ?? "?"}) · CPU {pr.cpu_pct ?? 0}% · MEM {pr.mem_pct ?? 0}%
+                  <div className="sub" style={{ fontSize: 11 }}>{pr.executable_path ?? "unknown"} · {pr.hostname}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : tab === "software" ? (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>Installed Software Inventory ({data?.software_inventory?.length ?? 0})</h2>
+          <p className="sub">Packages reported by enrolled devices. Use <strong>Check OSV Packages</strong> on the Devices tab to query free public OSV advisories (stale/offline feeds never report &ldquo;0 vulnerabilities&rdquo;).</p>
+          {(data?.software_inventory?.length ?? 0) === 0 ? (
+            <p className="sub">No software inventory reported yet.</p>
+          ) : (
+            <div style={{ display: "grid", gap: 6, maxHeight: 480, overflowY: "auto" }}>
+              {data!.software_inventory!.map((s) => (
+                <div key={s.id} style={{ borderBottom: "1px solid var(--border, #2a3342)", paddingBottom: 6, fontSize: 13 }}>
+                  <span className="badge" style={{ marginRight: 6 }}>{s.ecosystem}</span>
+                  <strong>{s.package_name}</strong> <code>{s.installed_version}</code> · <span className="sub">{s.hostname}</span>
                 </div>
               ))}
             </div>

@@ -52,7 +52,7 @@ export function registerEndpointRoutes(app: FastifyInstance, c: Ctx, scoped: Sco
     config: { access: "application.read" },
     handler: async (req) =>
       scoped(c, req, "application.read", async (cl, p) => {
-        const [devices, findings, recentEvents, proposals] = await Promise.all([
+        const [devices, findings, recentEvents, proposals, software, latestSnapshots] = await Promise.all([
           cl.query("select * from endpoint.devices where organisation_id=$1 order by updated_at desc", [p.orgId]),
           cl.query(
             `select f.*, d.hostname, d.display_name as device_name
@@ -60,8 +60,9 @@ export function registerEndpointRoutes(app: FastifyInstance, c: Ctx, scoped: Sco
                join endpoint.devices d on d.id = f.device_id
               where f.organisation_id=$1
               order by case f.severity when 'critical' then 1 when 'high' then 2 when 'medium' then 3 when 'low' then 4 else 5 end,
+                       case when f.category = 'vulnerability' then 2 else 1 end,
                        f.last_observed_at desc
-              limit 100`,
+              limit 250`,
             [p.orgId],
           ),
           cl.query(
@@ -82,11 +83,50 @@ export function registerEndpointRoutes(app: FastifyInstance, c: Ctx, scoped: Sco
               limit 50`,
             [p.orgId],
           ),
+          cl.query(
+            `select s.id, s.device_id, d.hostname, s.package_name, s.installed_version, s.ecosystem, s.last_seen_at
+               from endpoint.software_inventory s
+               join endpoint.devices d on d.id = s.device_id
+              where s.organisation_id=$1
+              order by s.package_name asc
+              limit 120`,
+            [p.orgId],
+          ),
+          cl.query(
+            `select distinct on (e.device_id, e.event_type)
+                    e.device_id, d.hostname, e.event_type, e.occurred_at, e.payload
+               from endpoint.events e
+               join endpoint.devices d on d.id = e.device_id
+              where e.organisation_id=$1
+                and e.event_type in ('network.ports_snapshot', 'network.connections_snapshot', 'process.snapshot')
+              order by e.device_id, e.event_type, e.occurred_at desc`,
+            [p.orgId],
+          ),
         ]);
 
         const openFindings = findings.rows.filter((f) => f.status === "open");
         const activeDevices = devices.rows.filter((d) => d.status === "active").length;
         const offlineDevices = devices.rows.filter((d) => d.status === "offline").length;
+
+        const latestPorts: Array<Record<string, unknown>> = [];
+        const latestConnections: Array<Record<string, unknown>> = [];
+        const latestProcesses: Array<Record<string, unknown>> = [];
+        for (const snap of latestSnapshots.rows) {
+          const payload = (snap.payload ?? {}) as Record<string, unknown>;
+          if (snap.event_type === "network.ports_snapshot" && Array.isArray(payload.ports)) {
+            for (const item of payload.ports) {
+              if (item && typeof item === "object") latestPorts.push({ ...(item as Record<string, unknown>), device_id: snap.device_id, hostname: snap.hostname, observed_at: snap.occurred_at });
+            }
+          } else if (snap.event_type === "network.connections_snapshot" && Array.isArray(payload.connections)) {
+            for (const item of payload.connections) {
+              if (item && typeof item === "object") latestConnections.push({ ...(item as Record<string, unknown>), device_id: snap.device_id, hostname: snap.hostname, observed_at: snap.occurred_at });
+            }
+          } else if (snap.event_type === "process.snapshot" && Array.isArray(payload.processes)) {
+            for (const item of payload.processes) {
+              if (item && typeof item === "object") latestProcesses.push({ ...(item as Record<string, unknown>), device_id: snap.device_id, hostname: snap.hostname, observed_at: snap.occurred_at });
+            }
+          }
+        }
 
         return {
           summary: {
@@ -96,11 +136,18 @@ export function registerEndpointRoutes(app: FastifyInstance, c: Ctx, scoped: Sco
             open_findings: openFindings.length,
             critical_or_high_findings: openFindings.filter((f) => f.severity === "critical" || f.severity === "high").length,
             pending_responses: proposals.rows.filter((r) => r.status === "pending_approval").length,
+            listening_ports: latestPorts.length,
+            active_connections: latestConnections.length,
+            software_packages: software.rows.length,
           },
           devices: devices.rows,
           findings: findings.rows,
           recent_events: recentEvents.rows,
           response_proposals: proposals.rows,
+          latest_ports: latestPorts.slice(0, 120),
+          latest_connections: latestConnections.slice(0, 120),
+          latest_processes: latestProcesses.slice(0, 80),
+          software_inventory: software.rows,
           ingest_endpoint: `${c.baseUrl.replace(/\/+$/, "")}/api/v1/endpoint/ingest`,
         };
       }),

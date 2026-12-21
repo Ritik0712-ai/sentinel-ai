@@ -62,7 +62,7 @@ describe("Sentinel AI 3.0 Endpoint Security (Enrollment, Device Credentials, Det
         }],
       },
     });
-    expect(spoofRes.status).toBe(403);
+    expect(spoofRes.statusCode).toBe(403);
 
     // 4. Ingest heartbeat, unapproved port, FIM modification, and disabled firewall (works 100% offline without Ollama)
     const nowIso = new Date().toISOString();
@@ -115,7 +115,7 @@ describe("Sentinel AI 3.0 Endpoint Security (Enrollment, Device Credentials, Det
         ],
       },
     });
-    expect(ingestRes.status).toBe(202);
+    expect(ingestRes.statusCode).toBe(202);
     const ingestJson = ingestRes.json();
     expect(ingestJson.accepted).toBe(4);
     expect(ingestJson.findings_triggered).toBeGreaterThanOrEqual(3);
@@ -165,5 +165,27 @@ describe("Sentinel AI 3.0 Endpoint Security (Enrollment, Device Credentials, Det
     // 9. Cross-tenant isolation: userB gets 404
     const crossTenant = await userB.req("GET", `/api/v1/organisations/${orgA}/endpoint/overview`);
     expect(crossTenant.status).toBe(404);
+
+    // 10. Revoke device -> subsequent ingestion with the old credential is rejected with 401
+    const revRes = await ownerA.req("POST", `/api/v1/organisations/${orgA}/endpoint/devices/${deviceId}/revoke`, {});
+    expect(revRes.status).toBe(200);
+    const postRevoke = await t.app.inject({
+      method: "POST",
+      url: "/api/v1/endpoint/ingest",
+      headers: { authorization: `Bearer ${rawKey}`, "content-type": "application/json" },
+      payload: {
+        device_id: deviceId,
+        events: [{
+          external_event_id: "post-revoke-1",
+          schema_version: "1.0",
+          occurred_at: new Date().toISOString(),
+          event_type: "device.heartbeat",
+          severity: "info",
+          summary: "Should be rejected",
+          payload: {},
+        }],
+      },
+    });
+    expect(postRevoke.statusCode).toBe(401);
   });
 });
