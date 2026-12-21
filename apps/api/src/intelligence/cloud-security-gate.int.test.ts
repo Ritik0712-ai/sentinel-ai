@@ -56,7 +56,7 @@ describe("Cloud Hosted Security Gate (Historical Copilot revocation, embedding i
         question: "Summarise applications in scope.",
         stream: false,
       });
-      expect(m1.status).toBe(201);
+      expect(m1.status, JSON.stringify(m1.json)).toBe(201);
       expect(m1.json.assistant_message.content).toContain("[APP-1]");
 
       // Now Owner REVOKES analyst's grant to App B (SecretVaultApp)

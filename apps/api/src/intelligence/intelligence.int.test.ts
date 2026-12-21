@@ -3,7 +3,7 @@ import { SentinelClient } from "@sentinel/sdk";
 import { OllamaProvider, runInvestigation, validateReportCitations } from "@sentinel/ai";
 import { processNextJob } from "../../../worker/src/processor.js";
 import { withTenant } from "../db.js";
-import { makeApp, signUpVerified, enrolTotp, totp, Client } from "../test-helpers.js";
+import { makeApp, signUpVerified, enrolTotp, stepUpTotp, totp, Client } from "../test-helpers.js";
 
 const t = makeApp();
 afterAll(() => t.close());
@@ -36,8 +36,9 @@ describe("M4 knowledge RAG, bounded investigator, citation validation & copilot"
     const appId = (await owner.req("POST", `/api/v1/organisations/${orgId}/applications`, { name: "AI App", criticality: "high" })).json.id;
     const envId = (await owner.req("POST", `/api/v1/organisations/${orgId}/applications/${appId}/environments`, { name: "prod", type: "production" })).json.id;
     const intId = (await owner.req("POST", `/api/v1/organisations/${orgId}/integrations`, { application_id: appId, environment_id: envId, name: "SDK", source_type: "typescript_sdk" })).json.id;
-    await owner.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret) });
+    await stepUpTotp(owner, secret);
     const cred = await owner.req("POST", `/api/v1/organisations/${orgId}/integrations/${intId}/credentials`, {});
+    expect(cred.status).toBe(201);
     const sdk = sdkFor(cred.json.token);
     await sdk.send({ event_id: "ai-exp-1", type: "resource.bulk_export", outcome: "success", actor: { id: "eve" } });
     while (await processNextJob(t.pool)) {}

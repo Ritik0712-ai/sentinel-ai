@@ -121,4 +121,13 @@ export async function enrolTotp(c: Client): Promise<{ secret: string; backupCode
   if (v.status !== 200) throw new Error("2fa verify " + JSON.stringify(v.json));
   return { secret, backupCodes: en.json.backupCodes ?? [] };
 }
+export async function stepUpTotp(c: Client, secret: string): Promise<void> {
+  let r = await c.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret) });
+  if (r.status !== 200) {
+    // Retry once if the call straddled a 30-second TOTP step boundary
+    r = await c.req("POST", "/api/v1/account/step-up", { method: "totp", code: totp(secret, Date.now()) });
+  }
+  if (r.status !== 200) throw new Error("step-up failed " + JSON.stringify(r.json));
+}
+
 export { mailTo };

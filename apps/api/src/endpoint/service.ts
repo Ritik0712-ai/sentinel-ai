@@ -28,7 +28,10 @@ export async function authenticateDeviceKey(pool: pg.Pool, rawKey: string): Prom
   const cl = await pool.connect();
   try {
     await cl.query("begin");
-    await cl.query("select set_config('app.device_credential_digest',$1,true)", [digest]);
+    await cl.query(
+      "select set_config('app.organisation_id','',true), set_config('app.device_credential_digest',$1,true)",
+      [digest],
+    );
     const cred = await cl.query<{
       id: string;
       organisation_id: string;

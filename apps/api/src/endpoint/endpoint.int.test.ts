@@ -62,7 +62,7 @@ describe("Sentinel AI 3.0 Endpoint Security (Enrollment, Device Credentials, Det
         }],
       },
     });
-    expect(spoofRes.statusCode).toBe(403);
+    expect(spoofRes.statusCode, spoofRes.body).toBe(403);
 
     // 4. Ingest heartbeat, unapproved port, FIM modification, and disabled firewall (works 100% offline without Ollama)
     const nowIso = new Date().toISOString();
