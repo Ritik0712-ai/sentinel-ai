@@ -31,11 +31,11 @@ export function registerActorSearchComplianceRoutes(app: FastifyInstance, c: Ctx
            order by created_at desc limit 30`,
           [p.orgId, appIds, actorId],
         ),
-        cl.query<{ event_type: string; sample_count: number; mean_hourly_rate: number; last_hourly_count: number; last_seen_at: string }>(
-          `select event_type, sample_count, mean_hourly_rate, last_hourly_count, last_seen_at::text
+        cl.query<{ event_type: string; sample_count: number; mean_hourly_rate: number; last_hourly_count: number; last_observed_at: string }>(
+          `select event_type, sample_count, mean_hourly_rate, last_hourly_count, last_observed_at::text
            from incidents.behaviour_baselines
            where organisation_id=$1 and application_id = any($2::uuid[]) and actor_id=$3
-           order by last_seen_at desc limit 20`,
+           order by last_observed_at desc limit 20`,
           [p.orgId, appIds, actorId],
         ),
       ]);
