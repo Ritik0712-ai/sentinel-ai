@@ -254,7 +254,14 @@ export async function evaluateEventRules(c: pg.PoolClient, eventId: string, orgI
        where organisation_id=$1 and rule_configuration_id=$2 and expires_at > now()
          and (actor_id is null or actor_id = $3) limit 1`,
       [orgId, cfg.id, ev.actor_id]) : { rowCount: 0 };
-    const suppressed = !!sup.rowCount;
+    const winSup = await c.query(
+      `select 1 from incidents.suppression_windows
+       where organisation_id=$1 and rule_id=$2 and expires_at > now()
+         and (application_id is null or application_id=$3)
+         and (actor_id is null or actor_id=$4) limit 1`,
+      [orgId, cfg.rule_id, ev.application_id, ev.actor_id],
+    );
+    const suppressed = !!sup.rowCount || !!winSup.rowCount;
 
     const mRes = await c.query<{ id: string }>(
       `insert into incidents.detection_matches

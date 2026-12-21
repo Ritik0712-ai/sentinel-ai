@@ -3,6 +3,7 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
+import { WebhookChannelsPanel } from "../../../../components/WebhookChannelsPanel";
 
 export default function ResponsesPage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
@@ -66,6 +67,7 @@ export default function ResponsesPage({ params }: { params: Promise<{ orgId: str
           </td></tr>)}
         </tbody></table>
       </div>
+      <WebhookChannelsPanel orgId={orgId} />
     </AppShell>
   );
 }

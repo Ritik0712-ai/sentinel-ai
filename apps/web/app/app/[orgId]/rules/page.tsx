@@ -2,6 +2,7 @@
 import { useEffect, useState, use } from "react";
 import { api, errMsg } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
+import { RuleStudioPanel } from "../../../../components/RuleStudioPanel";
 
 export default function RulesPage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
@@ -109,6 +110,7 @@ export default function RulesPage({ params }: { params: Promise<{ orgId: string 
           </table>
         )}
       </div>
+      <RuleStudioPanel orgId={orgId} />
     </AppShell>
   );
 }

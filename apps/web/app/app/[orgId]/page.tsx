@@ -3,13 +3,14 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../lib/api";
 import { AppShell } from "../../../components/AppShell";
+import { PostureTrendChart, SeverityBarChart } from "../../../components/SecurityCharts";
 const ROLES = ["admin", "security_manager", "analyst", "developer", "auditor", "viewer"];
 export default function Org({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params); const base = `/api/v1/organisations/${orgId}`;
   const [org, setOrg] = useState<any>(null); const [members, setMembers] = useState<any[]>([]); const [invs, setInvs] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]); const [envs, setEnvs] = useState<Record<string, any[]>>({});
   const [ints, setInts] = useState<any[]>([]); const [events, setEvents] = useState<any[]>([]); const [incidents, setIncidents] = useState<any[]>([]);
-  const [dash, setDash] = useState<any>(null); const [posture, setPosture] = useState<any>(null); const [proposals, setProposals] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
+  const [dash, setDash] = useState<any>(null); const [posture, setPosture] = useState<any>(null); const [expiringKeys, setExpiringKeys] = useState<any[]>([]); const [proposals, setProposals] = useState<any[]>([]); const [audit, setAudit] = useState<any[]>([]);
   const [issuedKey, setIssuedKey] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [mfaNeeded, setMfaNeeded] = useState(false);
 
   async function load() {
@@ -32,6 +33,8 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
     setDash(dRes.ok ? dRes.data : null);
     const pRes = await api("GET", `${base}/posture`);
     setPosture(pRes.ok && pRes.data?.metrics ? pRes.data : null);
+    const ekRes = await api("GET", `${base}/credentials/expiring`);
+    setExpiringKeys(ekRes.ok ? (ekRes.data?.expiring_credentials ?? []) : []);
     setProposals((await api("GET", `${base}/responses`)).data?.proposals ?? []);
     const i = await api("GET", `${base}/invitations`);
     if (i.status === 403 && i.data?.error?.code === "mfa_required") setMfaNeeded(true);
@@ -143,6 +146,11 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
         <div><b>Telemetry Coverage</b><br />{posture.metrics.telemetry_coverage_pct}%</div>
       </>}
     </div>}
+    {expiringKeys.length > 0 && (
+      <div className="card" role="alert" style={{ borderColor: "#f97316", fontSize: 13 }}>
+        <strong>Credential Rotation Reminder:</strong> {expiringKeys.length} active ingest key(s) expire within 14 days ({expiringKeys.map((k) => `${k.integration_name} (${k.key_prefix}…)`).join(", ")}). <Link href={`/app/${orgId}/integrations`}>Rotate keys →</Link>
+      </div>
+    )}
     {posture && (
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -152,6 +160,17 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
             <Link href={`/app/${orgId}/web-security`} className="badge">Web Security</Link>
             <Link href={`/app/${orgId}/dlp`} className="badge">DLP</Link>
             <Link href={`/app/${orgId}/threat-intel`} className="badge">Threat Intel</Link>
+            <Link href={`/app/${orgId}/compliance`} className="badge">Compliance</Link>
+          </div>
+        </div>
+        <div className="grid2" style={{ marginTop: 10, gap: 14 }}>
+          <div>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Posture Score Trend ({posture.score}/100 · Grade {posture.grade})</div>
+            <PostureTrendChart history={posture.history ?? []} currentScore={posture.score} />
+          </div>
+          <div>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Open Incidents by Severity</div>
+            <SeverityBarChart counts={posture.metrics.open_incidents} />
           </div>
         </div>
         <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{posture.disclaimer}</p>

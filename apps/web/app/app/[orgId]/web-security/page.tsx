@@ -26,6 +26,7 @@ export default function WebSecurityPage() {
   const [assets, setAssets] = useState<AssetApp[]>([]);
   const [webAssets, setWebAssets] = useState<WebAsset[]>([]);
   const [findings, setFindings] = useState<WebFinding[]>([]);
+  const [endpoints, setEndpoints] = useState<any[]>([]);
   const [appId, setAppId] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [method, setMethod] = useState<"http_well_known" | "dns_txt">("http_well_known");
@@ -33,16 +34,18 @@ export default function WebSecurityPage() {
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const [o, a, w, f] = await Promise.all([
+    const [o, a, w, f, d] = await Promise.all([
       api<{ name: string; role: string }>("GET", `/api/v1/organisations/${orgId}`),
       api<{ applications: AssetApp[] }>("GET", `/api/v1/organisations/${orgId}/assets`),
       api<{ web_assets: WebAsset[] }>("GET", `/api/v1/organisations/${orgId}/web-assets`),
       api<{ findings: WebFinding[] }>("GET", `/api/v1/organisations/${orgId}/web-findings`),
+      api<{ endpoints: any[] }>("GET", `/api/v1/organisations/${orgId}/api-discovery`),
     ]);
     if (o.ok) setOrg(o.data);
     if (a.ok) { setAssets(a.data.applications); if (!appId && a.data.applications[0]) setAppId(a.data.applications[0].id); }
     if (w.ok) setWebAssets(w.data.web_assets);
     if (f.ok) setFindings(f.data.findings);
+    if (d.ok) setEndpoints(d.data.endpoints ?? []);
   }
 
   useEffect(() => { load(); }, [orgId]);
@@ -151,7 +154,7 @@ export default function WebSecurityPage() {
         </div>
       </div>
 
-      <div className="card">
+      <div className="card" style={{ marginBottom: 16 }}>
         <h3>Open Web Security Findings ({findings.length})</h3>
         {findings.length === 0 ? <p className="muted">No open web security findings.</p> : (
           <table className="table">
@@ -165,6 +168,28 @@ export default function WebSecurityPage() {
                   <td>{f.hostname}</td>
                   <td><strong>{f.title}</strong>{f.evidence && <div className="muted" style={{ fontSize: 12 }}>{f.evidence}</div>}</td>
                   <td style={{ fontSize: 13 }}>{f.remediation}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card">
+        <h3>Discovered API Endpoints &amp; Shadow-API Inventory ({endpoints.length})</h3>
+        {endpoints.length === 0 ? <p className="muted">No HTTP endpoints observed in telemetry yet.</p> : (
+          <table className="table">
+            <thead><tr><th>Application</th><th>Method &amp; Path</th><th>Events</th><th>Auth Denials</th><th>429s</th><th>5xx</th><th>Last Seen</th></tr></thead>
+            <tbody>
+              {endpoints.map((ep, idx) => (
+                <tr key={idx}>
+                  <td>{ep.application_name}</td>
+                  <td><span className="badge">{ep.method}</span> <code>{ep.endpoint}</code></td>
+                  <td>{ep.total_events}</td>
+                  <td>{ep.auth_denials}</td>
+                  <td>{ep.rate_limits}</td>
+                  <td style={{ color: ep.server_errors > 0 ? "#f43f5e" : undefined }}>{ep.server_errors}</td>
+                  <td style={{ fontSize: 12 }}>{new Date(ep.last_seen).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>

@@ -305,17 +305,90 @@ export function registerVulnerabilityRoutes(app: FastifyInstance, c: Ctx, scoped
          limit 200`,
         params,
       )).rows;
+      const nowMs = Date.now();
+      const slaDays = (sev: string, kev: boolean) => (kev ? 2 : sev === "critical" ? 7 : sev === "high" ? 30 : sev === "medium" ? 60 : 90);
       const visible = [];
-      for (const r of rows) if (await apps.hasAppAccess(cl, p, r.application_id)) visible.push(r);
+      const upgradeMap = new Map<string, { component: string; installed_version: string | null; fixed_version: string | null; finding_count: number; max_severity: string; has_kev: boolean }>();
+      for (const r of rows) {
+        if (!(await apps.hasAppAccess(cl, p, r.application_id))) continue;
+        const isOpen = r.status === "open" || r.status === "in_progress";
+        const dueMs = new Date(r.first_detected_at).getTime() + slaDays(r.severity, r.is_kev) * 86400_000;
+        const enriched = {
+          ...r,
+          sla_due_at: new Date(dueMs).toISOString(),
+          sla_overdue: isOpen && dueMs < nowMs,
+        };
+        visible.push(enriched);
+        if (isOpen && r.component_name) {
+          const key = `${r.component_name}@${r.installed_version ?? "?"}`;
+          const prev = upgradeMap.get(key);
+          if (!prev) {
+            upgradeMap.set(key, {
+              component: r.component_name,
+              installed_version: r.installed_version,
+              fixed_version: r.fixed_version,
+              finding_count: 1,
+              max_severity: r.severity,
+              has_kev: r.is_kev,
+            });
+          } else {
+            prev.finding_count++;
+            if (r.is_kev) prev.has_kev = true;
+            if (!prev.fixed_version && r.fixed_version) prev.fixed_version = r.fixed_version;
+          }
+        }
+      }
       const summary = {
         total: visible.length,
         open: visible.filter((v) => v.status === "open" || v.status === "in_progress").length,
         critical: visible.filter((v) => v.severity === "critical" && (v.status === "open" || v.status === "in_progress")).length,
         high: visible.filter((v) => v.severity === "high" && (v.status === "open" || v.status === "in_progress")).length,
         kev: visible.filter((v) => v.is_kev && (v.status === "open" || v.status === "in_progress")).length,
+        overdue: visible.filter((v) => v.sla_overdue).length,
         resolved: visible.filter((v) => v.status === "resolved" || v.status === "mitigated").length,
       };
-      return { findings: visible, summary };
+      const package_upgrade_groups = [...upgradeMap.values()].sort((a, b) => Number(b.has_kev) - Number(a.has_kev) || b.finding_count - a.finding_count).slice(0, 20);
+      return { findings: visible, summary, package_upgrade_groups };
+    }) });
+
+  /** Copyable zero-cost GitHub Actions workflow template for automated OSV + Gitleaks + Semgrep scanning. */
+  app.route({ method: "GET", url: `${O}/:orgId/vulnerabilities/ci-workflow`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async (_cl, p) => {
+      const apiBase = c.baseUrl.replace(/\/+$/, "");
+      const yaml = `name: Sentinel AI Security Scan (Zero-Cost)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 4 * * 1'
+
+jobs:
+  sentinel-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Run OSV-Scanner (Free Open Source)
+        continue-on-error: true
+        run: |
+          curl -sSL https://github.com/google/osv-scanner/releases/latest/download/osv-scanner_linux_amd64 -o osv-scanner
+          chmod +x osv-scanner
+          ./osv-scanner --format json -r . > osv.json || true
+      - name: Run Gitleaks (Secret-Redacted Metadata Only)
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --report-format=json --report-path=/repo/gitleaks.json --no-git || true
+      - name: Build Secret-Redacted Sentinel Payload
+        run: |
+          node scripts/scan-repo.mjs --dir . --osv osv.json --gitleaks gitleaks.json --out sentinel-findings.json
+      - name: Upload Sanitised Findings to Sentinel AI
+        if: \${{ secrets.SENTINEL_REPO_ID != '' }}
+        run: |
+          echo "Review sentinel-findings.json or ingest via ${apiBase}/app/${p.orgId}/vulnerabilities"
+`;
+      return { filename: ".github/workflows/sentinel-scan.yml", yaml };
     }) });
 
   app.route({ method: "PATCH", url: `${O}/:orgId/vulnerabilities/:id`, config: { access: "application.manage" }, handler: async (req) =>

@@ -131,6 +131,20 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
     return res;
   } });
 
+  app.route({ method: "GET", url: `${O}/:orgId/credentials/expiring`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async (cl, p) => {
+      const rows = (await cl.query<{ id: string; integration_id: string; integration_name: string; key_prefix: string; expires_at: string }>(
+        `select c.id, c.integration_id, i.name as integration_name, c.key_prefix, c.expires_at::text
+         from core.integration_credentials c
+         join core.integrations i on i.organisation_id=c.organisation_id and i.id=c.integration_id
+         where c.organisation_id=$1 and c.status='active' and c.expires_at is not null
+           and c.expires_at <= now() + interval '14 days'
+         order by c.expires_at asc`,
+        [p.orgId],
+      )).rows;
+      return { expiring_credentials: rows };
+    }) });
+
   app.route({ method: "POST", url: `${O}/:orgId/integrations/:id/credentials`, config: { access: "credential.manage" }, handler: async (req, reply) =>
     scoped(c, req, "credential.manage", async (cl, p, u) => {
       await sec.requireStepUp(cl, u.id, u.sessionId);

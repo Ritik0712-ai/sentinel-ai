@@ -28,7 +28,9 @@ export default function VulnerabilitiesPage() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
-  const [summary, setSummary] = useState<{ critical: number; high: number; medium: number; low: number; kev: number; resolved: number } | null>(null);
+  const [summary, setSummary] = useState<{ critical: number; high: number; medium: number; low: number; kev: number; overdue?: number; resolved: number } | null>(null);
+  const [upgradeGroups, setUpgradeGroups] = useState<any[]>([]);
+  const [ciYaml, setCiYaml] = useState("");
   const [sevFilter, setSevFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [msg, setMsg] = useState("");
@@ -49,7 +51,7 @@ export default function VulnerabilitiesPage() {
       api<{ name: string; role: string }>("GET", `/api/v1/organisations/${orgId}`),
       api<{ applications: AppItem[] }>("GET", `/api/v1/organisations/${orgId}/applications`),
       api<{ repositories: Repo[] }>("GET", `/api/v1/organisations/${orgId}/repositories`),
-      api<{ findings: Finding[]; summary: { critical: number; high: number; medium: number; low: number; kev: number; resolved: number } }>(
+      api<{ findings: Finding[]; summary: { critical: number; high: number; medium: number; low: number; kev: number; overdue?: number; resolved: number }; package_upgrade_groups?: any[] }>(
         "GET",
         `/api/v1/organisations/${orgId}/vulnerabilities?${new URLSearchParams({
           ...(sevFilter ? { severity: sevFilter } : {}),
@@ -60,7 +62,12 @@ export default function VulnerabilitiesPage() {
     if (o.ok) setOrg(o.data);
     if (a.ok) { setApps(a.data.applications); if (!appId && a.data.applications[0]) setAppId(a.data.applications[0].id); }
     if (r.ok) { setRepos(r.data.repositories); if (!ingestRepoId && r.data.repositories[0]) setIngestRepoId(r.data.repositories[0].id); }
-    if (v.ok) { setFindings(v.data.findings); setSummary(v.data.summary); }
+    if (v.ok) { setFindings(v.data.findings); setSummary(v.data.summary); setUpgradeGroups(v.data.package_upgrade_groups ?? []); }
+  }
+
+  async function loadCiWorkflow() {
+    const r = await api<{ yaml: string }>("GET", `/api/v1/organisations/${orgId}/vulnerabilities/ci-workflow`);
+    if (r.ok && r.data) setCiYaml(r.data.yaml);
   }
 
   useEffect(() => { load(); }, [orgId, sevFilter, statusFilter]);
@@ -129,7 +136,45 @@ export default function VulnerabilitiesPage() {
           <div className="card"><div className="muted">Critical Open</div><div style={{ fontSize: 28, fontWeight: 700, color: SEV_COLOR.critical }}>{summary.critical}</div></div>
           <div className="card"><div className="muted">High Open</div><div style={{ fontSize: 28, fontWeight: 700, color: SEV_COLOR.high }}>{summary.high}</div></div>
           <div className="card"><div className="muted">CISA KEV Matches</div><div style={{ fontSize: 28, fontWeight: 700, color: "#f43f5e" }}>{summary.kev}</div></div>
-          <div className="card"><div className="muted">Resolved</div><div style={{ fontSize: 28, fontWeight: 700, color: "#10b981" }}>{summary.resolved}</div></div>
+          <div className="card"><div className="muted">Overdue SLA / Resolved</div><div style={{ fontSize: 28, fontWeight: 700, color: (summary.overdue ?? 0) > 0 ? "#f97316" : "#10b981" }}>{summary.overdue ?? 0} / {summary.resolved}</div></div>
+        </div>
+      )}
+
+      {upgradeGroups.length > 0 && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>Package Upgrade Prioritizer ({upgradeGroups.length})</h3>
+            <button className="sec" onClick={loadCiWorkflow}>Show GitHub Actions CI Scanner</button>
+          </div>
+          <table className="table" style={{ marginTop: 8 }}>
+            <thead><tr><th>Package</th><th>Installed</th><th>Target Fix</th><th>Findings Resolved</th></tr></thead>
+            <tbody>
+              {upgradeGroups.slice(0, 8).map((g, i) => (
+                <tr key={i}>
+                  <td><strong>{g.component}</strong> {g.has_kev && <span className="badge" style={{ background: "#be123c", color: "#fff" }}>KEV</span>}</td>
+                  <td><code>{g.installed_version ?? "?"}</code></td>
+                  <td><code>{g.fixed_version ?? "latest"}</code></td>
+                  <td>{g.finding_count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!upgradeGroups.length && (
+        <div style={{ marginBottom: 12 }}>
+          <button className="sec" onClick={loadCiWorkflow}>Show Free GitHub Actions CI Scanner (.github/workflows/sentinel-scan.yml)</button>
+        </div>
+      )}
+
+      {ciYaml && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>.github/workflows/sentinel-scan.yml (₹0 GitHub Actions)</h3>
+            <button className="sec" onClick={() => setCiYaml("")}>Hide</button>
+          </div>
+          <pre style={{ overflowX: "auto", fontSize: 12, padding: 10, borderRadius: 8, background: "var(--elev)" }}><code>{ciYaml}</code></pre>
         </div>
       )}
 

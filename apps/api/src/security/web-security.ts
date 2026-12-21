@@ -387,4 +387,33 @@ export function registerWebSecurityRoutes(app: FastifyInstance, c: Ctx, scoped: 
       for (const r of rows) if (await apps.hasAppAccess(cl, p, r.application_id)) visible.push(r);
       return { findings: visible };
     }) });
+
+  /** Shadow-API & Endpoint Discovery catalog derived from observed security telemetry. */
+  app.route({ method: "GET", url: `${O}/:orgId/api-discovery`, config: { access: "application.read" }, handler: async (req) =>
+    scoped(c, req, "application.read", async (cl, p) => {
+      const allApps = await apps.listApps(cl, p);
+      const appIds = allApps.map((a: { id: string }) => a.id);
+      if (appIds.length === 0) return { endpoints: [] };
+      const rows = (await cl.query<{
+        application_id: string; application_name: string; endpoint: string; method: string;
+        total_events: number; auth_denials: number; rate_limits: number; server_errors: number; last_seen: string;
+      }>(
+        `select e.application_id, a.name as application_name,
+                e.resource_id as endpoint,
+                coalesce(e.attributes->>'method', 'ANY') as method,
+                count(*)::int as total_events,
+                count(*) filter (where e.event_type in ('authentication.failure','authorization.denied','api.access_denied','api.restricted_endpoint_access'))::int as auth_denials,
+                count(*) filter (where e.event_type = 'api.rate_limit_exceeded')::int as rate_limits,
+                count(*) filter (where e.event_type = 'api.error_spike')::int as server_errors,
+                max(e.occurred_at)::text as last_seen
+         from telemetry.security_events e
+         join core.applications a on a.organisation_id=e.organisation_id and a.id=e.application_id
+         where e.organisation_id=$1 and e.application_id = any($2::uuid[])
+           and e.resource_id is not null and e.resource_id like '/%'
+         group by e.application_id, a.name, e.resource_id, coalesce(e.attributes->>'method', 'ANY')
+         order by total_events desc limit 100`,
+        [p.orgId, appIds],
+      )).rows;
+      return { endpoints: rows };
+    }) });
 }

@@ -24,6 +24,10 @@ import { registerWebSecurityRoutes } from "../security/web-security.js";
 import { registerDlpRoutes } from "../security/dlp.js";
 import { registerThreatIntelRoutes } from "../intelligence/threat-intel.js";
 import { registerPostureRoutes } from "../security/posture.js";
+import { registerDetectionStudioRoutes } from "../detection/studio.js";
+import { registerWebhookChannelRoutes } from "../operations/webhooks.js";
+import { registerCopilotToolRoutes } from "../intelligence/copilot-tools.js";
+import { registerActorSearchComplianceRoutes } from "../security/actors.js";
 
 export interface Ctx {
   pool: pg.Pool;
@@ -404,4 +408,8 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   registerDlpRoutes(app, c, scoped);
   registerThreatIntelRoutes(app, c, scoped);
   registerPostureRoutes(app, c, scoped);
+  registerDetectionStudioRoutes(app, c, scoped);
+  registerWebhookChannelRoutes(app, c, scoped);
+  registerCopilotToolRoutes(app, c, scoped);
+  registerActorSearchComplianceRoutes(app, c, scoped);
 }

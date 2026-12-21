@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { CommandPalette } from "./CommandPalette";
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState("system");
@@ -36,6 +37,7 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
     { href: `${base}/threat-intel`, label: "Threat Intelligence" },
     { href: `${base}/knowledge`, label: "Knowledge Base" },
     { href: `${base}/responses`, label: "Response Centre" },
+    { href: `${base}/compliance`, label: "Compliance Readiness" },
     { href: `${base}/reports`, label: "Reports & Retention" },
     { href: "/account/security", label: "Account Security" },
     { href: "/platform", label: "Platform Ops" },
@@ -45,6 +47,7 @@ export function AppShell({ orgId, orgName, role, children }: { orgId: string; or
       <aside className="sidebar" aria-label="Workspace navigation">
         <div className="brand">Sentinel AI</div>
         <div className="sub">{orgName ?? "Workspace"} {role && <span className="badge">{role}</span>}</div>
+        <CommandPalette orgId={orgId} />
         <nav>
           {nav.map((n) => <Link key={n.href} href={n.href} className={`navlink${n.highlight ? " navlink-ai" : ""}`}>{n.label}</Link>)}
           <Link href="/app" className="navlink">← All Workspaces</Link>

@@ -3,6 +3,7 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../../../lib/api";
 import { AppShell } from "../../../../../components/AppShell";
+import { IncidentAttackGraph } from "../../../../../components/IncidentAttackGraph";
 
 export default function IncidentDetail({ params }: { params: Promise<{ orgId: string; id: string }> }) {
   const { orgId, id } = use(params);
@@ -120,6 +121,7 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     ) : <button className="sec" onClick={reopen}>Reopen incident</button>}
 
     <h2>Comments</h2>
+    <IncidentAttackGraph orgId={orgId} incidentId={id} />
     <div className="card">
       {comments.map((c: any) => <p key={c.id}><b>{c.author_id.slice(0, 8)}</b> ({new Date(c.created_at).toLocaleString()}): {c.body}</p>)}
       <form onSubmit={comment}><label htmlFor="cbody">Add note</label><input id="cbody" name="body" required /><button>Post</button></form>
