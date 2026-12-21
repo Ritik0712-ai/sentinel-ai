@@ -20,6 +20,7 @@ import os
 import platform
 import shutil
 import socket
+import ssl
 import sys
 import time
 import urllib.error
@@ -219,6 +220,19 @@ def build_cycle_events(state_dir: str, include_inventory: bool = True) -> tuple[
     return events, {"host": host, "ports_count": len(ports), "connections_count": len(conns), "processes_count": len(procs), "blind_spots": blind_spots}
 
 
+def _build_ssl_context() -> ssl.SSLContext:
+    """Build a strict TLS context using certifi or OS CA bundles (fixes macOS Python.org empty default CA store)."""
+    try:
+        import certifi  # type: ignore
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    for cafile in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+        if os.path.exists(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    return ssl.create_default_context()
+
+
 def flush_queue(state_dir: str) -> tuple[int, str]:
     creds = load_json(os.path.join(state_dir, "credentials.json"), None)
     if not creds:
@@ -242,8 +256,9 @@ def flush_queue(state_dir: str) -> tuple[int, str]:
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             method="POST",
         )
+        ssl_ctx = _build_ssl_context() if endpoint.startswith("https://") else None
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=30, context=ssl_ctx) as resp:
                 if 200 <= resp.status < 300:
                     q.ack_batch(len(batch))
                     sent_total += len(batch)
@@ -253,6 +268,8 @@ def flush_queue(state_dir: str) -> tuple[int, str]:
             if e.code in (401, 403):
                 return sent_total, f"auth_rejected_{e.code}"
             return sent_total, f"http_{e.code}"
+        except ssl.SSLError:
+            return sent_total, "tls_verification_failed"
         except Exception:
             return sent_total, "offline_buffered"
     return sent_total, "ok"
