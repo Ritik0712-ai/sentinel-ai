@@ -11,3 +11,6 @@ dist/
 coverage/
 *.log
 _backups/
+__pycache__/
+*.pyc
+.venv/
