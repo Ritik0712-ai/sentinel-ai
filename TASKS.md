@@ -14,5 +14,16 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 | M7 | Usage, operator controls, resilience and full regression | VERIFIED (local org usage/retention/export/SSE + full regression) |
 | M8 | Local release and zero-cost hosted beta | VERIFIED (`100% ₹0` spend: Local R1 Flagship + Live Hosted Cloud Beta at `https://sentinel-ai-beta-wheat.vercel.app` -> `https://sentinel-ai-api-13do.onrender.com` + Neon PG17 + Cloudflare Workers AI + Gmail REST API + Voxora `development` integration & scoped credential verified; production Voxora untouched) |
 | M9 | Customer validation and commercial release gates | BLOCKED (B05, B06) |
+| 3.1 | Premium Product Experience: design system (`9e1e662`, live on Vercel), `AppShell` workspace hydration, 4-path Guided Onboarding & live integration checklist (`feat/sentinel-3.1-product-experience`) | VERIFIED (build/typecheck/unit 164/164, PG17 21/21 59/59, browser E2E 9/9, visual QA dark/light/5 viewports) |
+| 3.2 | Persistent Endpoint Monitoring (opt-in launchd/systemd/Windows service, notifications, quiet hours, summaries, M2 profiling) | TODO |
+| 3.3 | Sentinel Security Doctor (deterministic scored checks, guided remediation centre, rescanning) | TODO |
+| 3.4 | Native Desktop Application (Tauri + allowlisted agent bridge, Hosted/Local modes, tray/menu bar) | TODO (B15: `rustc`/`cargo` & signing) |
+| 3.5 | GitHub & Software Supply Chain Security (scoped GitHub integration, lockfile SBOM, scan diffs, reviewed remediation PRs) | TODO |
+| 3.6 | Cross-Platform Compatibility (real Ubuntu Linux & Windows 11 verification + capability matrix) | TODO (B13) |
+| 3.7 | Product Hardening & Release (incl. B17 `revoke` commit-before-204 fix, threat model, checksums, SECURITY/PRIVACY docs) | TODO |
+| 4.0 | Cloud Security Posture Management (AWS read-only first, then Azure) | TODO (requires explicit cloud auth) |
+| 4.1 | Container Security (optional Trivy image/config scanner, no raw Docker socket) | TODO (B16) |
+| 4.2 | Advanced Endpoint & Network Security (optional osquery, native auth events, YARA/ClamAV/Suricata imports) | TODO (B16) |
+| 4.3 | Multi-Device Fleet Management (groups, policies, org-wide unified posture) | TODO |
 
 Expand only the active milestone into small tasks with requirement IDs, affected files and checks. See docs/IMPLEMENTATION_PLAN.md. Do not count tests or commits as features.

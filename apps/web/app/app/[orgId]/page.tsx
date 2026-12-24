@@ -7,6 +7,7 @@ import {
   Bell,
   Bug,
   ClipboardCheck,
+  Compass,
   FileLock2,
   Gavel,
   Globe,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { api, errMsg } from "../../../lib/api";
 import { AppShell } from "../../../components/AppShell";
+import { OnboardingGuide } from "../../../components/OnboardingGuide";
 import { PostureTrendChart, SeverityBarChart } from "../../../components/SecurityCharts";
 import {
   ActionLink,
@@ -52,6 +54,8 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [mfaNeeded, setMfaNeeded] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [guideAutoSet, setGuideAutoSet] = useState(false);
 
   async function load() {
     const o = await api("GET", base);
@@ -72,7 +76,12 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
       envMap[app.id] = (await api("GET", `${base}/applications/${app.id}/environments`)).data?.environments ?? [];
     }
     setEnvs(envMap);
-    setInts((await api("GET", `${base}/integrations`)).data?.integrations ?? []);
+    const loadedInts = (await api("GET", `${base}/integrations`)).data?.integrations ?? [];
+    setInts(loadedInts);
+    if (!guideAutoSet) {
+      setShowGuide(a.length === 0 && loadedInts.length === 0);
+      setGuideAutoSet(true);
+    }
     setEvents((await api("GET", `${base}/events`)).data?.events ?? []);
     setIncidents((await api("GET", `${base}/incidents`)).data?.incidents ?? []);
     const dRes = await api("GET", `${base}/dashboard`);
@@ -189,10 +198,21 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
         badge={<StatusBadge status={org.role} />}
         subtitle="Unified application security posture, telemetry health, incidents, and governance overview."
         actions={
-          <Link href={`/app/${orgId}/copilot`} className="btn">
-            <Sparkles size={14} aria-hidden="true" />
-            <span>Ask AI Copilot</span>
-          </Link>
+          <div className="btn-group">
+            <button
+              type="button"
+              className="sec"
+              aria-expanded={showGuide}
+              onClick={() => setShowGuide((v) => !v)}
+            >
+              <Compass size={14} aria-hidden="true" />
+              <span>Setup Guide</span>
+            </button>
+            <Link href={`/app/${orgId}/copilot`} className="btn">
+              <Sparkles size={14} aria-hidden="true" />
+              <span>Ask AI Copilot</span>
+            </Link>
+          </div>
         }
       />
 
@@ -275,6 +295,16 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
             </>
           )}
         </div>
+      )}
+
+      {showGuide && (
+        <OnboardingGuide
+          orgId={orgId}
+          appsCount={apps.length}
+          integrations={ints}
+          eventsCount={Number(dash?.events_total ?? events.length)}
+          onClose={() => setShowGuide(false)}
+        />
       )}
 
       {posture && (
