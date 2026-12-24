@@ -49,10 +49,15 @@ document.getElementById("btn-open-dashboard").addEventListener("click", () => {
   void callBridge("open_full_dashboard", { url });
 });
 document.getElementById("btn-status").addEventListener("click", () => void callBridge("agent_status"));
+document.getElementById("btn-start").addEventListener("click", () => void callBridge("agent_start"));
+document.getElementById("btn-stop").addEventListener("click", () => void callBridge("agent_stop"));
+document.getElementById("btn-restart").addEventListener("click", () => void callBridge("agent_restart"));
 document.getElementById("btn-once").addEventListener("click", () => void callBridge("agent_run_once"));
 document.getElementById("btn-doctor").addEventListener("click", () => void callBridge("doctor_local_check"));
+document.getElementById("btn-notify").addEventListener("click", () => void callBridge("send_local_notification", { title: "Sentinel AI", message: "Desktop local notification test OK." }));
 document.getElementById("btn-pause").addEventListener("click", () => void callBridge("agent_pause"));
 document.getElementById("btn-resume").addEventListener("click", () => void callBridge("agent_resume"));
+document.getElementById("btn-uninstall").addEventListener("click", () => void callBridge("agent_uninstall", { confirm: true }));
 document.getElementById("btn-store-token").addEventListener("click", () => {
   const input = document.getElementById("token-input");
   const token = input.value.trim();

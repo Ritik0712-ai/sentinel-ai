@@ -46,10 +46,15 @@
         <p class="sub">All controls invoke the allowlisted Python agent bridge (no shell execution exposed to this UI).</p>
         <div class="actions">
           <button type="button" id="btn-status">Check Status</button>
+          <button type="button" class="sec" id="btn-start">Start</button>
+          <button type="button" class="sec" id="btn-stop">Stop</button>
+          <button type="button" class="sec" id="btn-restart">Restart</button>
           <button type="button" class="sec" id="btn-once">Collect Once</button>
-          <button type="button" class="sec" id="btn-doctor">Run Local Doctor Summary</button>
-          <button type="button" class="sec" id="btn-pause">Pause Agent</button>
-          <button type="button" class="sec" id="btn-resume">Resume Agent</button>
+          <button type="button" class="sec" id="btn-doctor">Security Doctor</button>
+          <button type="button" class="sec" id="btn-notify">Test Notification</button>
+          <button type="button" class="sec" id="btn-pause">Pause</button>
+          <button type="button" class="sec" id="btn-resume">Resume</button>
+          <button type="button" class="sec" id="btn-uninstall">Uninstall Agent</button>
         </div>
         <pre id="bridge-output" aria-live="polite">Ready. Click "Check Status" to query the local agent.</pre>
       </section>

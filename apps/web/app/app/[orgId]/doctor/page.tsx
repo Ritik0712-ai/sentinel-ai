@@ -9,8 +9,10 @@ import { EmptyState, LoadingSkeleton, MetricCard, PageHeader, SeverityBadge, Sta
 interface DoctorDevice { id: string; hostname: string; display_name: string; os_family: string; status: string; last_heartbeat_at: string | null; }
 interface DoctorRun {
   id: string; scope_label: string; score: number | null; grade: string | null; coverage_pct: number;
-  total_checks: number; verified_checks: number; passed_count: number; failed_count: number;
+  total_checks: number; verified_checks: number; unverified_count?: number; passed_count: number; failed_count: number;
   unknown_count: number; inaccessible_count: number; unsupported_count: number; stale_count: number;
+  assessment_status?: "unassessed" | "partial" | "complete";
+  coverage_warning?: string | null;
   limitations: string[]; scoring_methodology: string; ai_explanation: string | null; created_at: string;
 }
 interface DoctorCheck {
@@ -122,14 +124,32 @@ export default function SecurityDoctorPage() {
         />
       ) : (
         <>
-          <div className="kpi-grid">
-            <MetricCard label="Verified Score" value={latestRun.score !== null ? `${latestRun.score}/100` : "Unassessed"} subtext={latestRun.grade ? `Grade ${latestRun.grade}` : "No verified checks"} tone={latestRun.score === null ? "default" : latestRun.score >= 80 ? "ok" : latestRun.score >= 60 ? "warn" : "crit"} />
-            <MetricCard label="Check Coverage" value={`${latestRun.coverage_pct}%`} subtext={`${latestRun.verified_checks}/${latestRun.total_checks} verified`} />
-            <MetricCard label="Passed" value={latestRun.passed_count} tone="ok" />
-            <MetricCard label="Failed" value={latestRun.failed_count} tone={latestRun.failed_count > 0 ? "crit" : "ok"} />
-            <MetricCard label="Unknown / Stale" value={latestRun.unknown_count + latestRun.stale_count} subtext={`${latestRun.unknown_count} unknown · ${latestRun.stale_count} stale`} />
-            <MetricCard label="Inaccessible / Unsup." value={latestRun.inaccessible_count + latestRun.unsupported_count} subtext={`${latestRun.inaccessible_count} blocked · ${latestRun.unsupported_count} unsup.`} />
-          </div>
+          {(() => {
+            const st = latestRun.assessment_status ?? (latestRun.verified_checks === 0 ? "unassessed" : latestRun.coverage_pct < 75 ? "partial" : "complete");
+            const isPartial = st === "partial";
+            const scoreLabel = latestRun.score !== null
+              ? isPartial ? `${latestRun.score}/100*` : `${latestRun.score}/100`
+              : "Unassessed";
+            const scoreSub = isPartial
+              ? `Verified subset only · Partial (${latestRun.coverage_pct}% coverage)`
+              : latestRun.grade ? `Grade ${latestRun.grade} · Complete coverage` : "No verified checks";
+            const scoreTone = isPartial ? "warn" : latestRun.score === null ? "default" : latestRun.score >= 80 ? "ok" : latestRun.score >= 60 ? "warn" : "crit";
+            return (
+              <>
+                {latestRun.coverage_warning && (
+                  <StatusBanner tone={isPartial ? "warn" : "info"}>{latestRun.coverage_warning}</StatusBanner>
+                )}
+                <div className="kpi-grid">
+                  <MetricCard label={isPartial ? "Verified Subset Score" : "Verified Score"} value={scoreLabel} subtext={scoreSub} tone={scoreTone} />
+                  <MetricCard label="Assessment Coverage" value={`${latestRun.coverage_pct}%`} subtext={`${latestRun.verified_checks}/${latestRun.total_checks} verified · ${isPartial ? "Partial" : st === "complete" ? "Complete" : "Unassessed"}`} tone={isPartial ? "warn" : st === "complete" ? "ok" : "default"} />
+                  <MetricCard label="Passed" value={latestRun.passed_count} tone="ok" />
+                  <MetricCard label="Failed" value={latestRun.failed_count} tone={latestRun.failed_count > 0 ? "crit" : "ok"} />
+                  <MetricCard label="Unknown / Stale" value={latestRun.unknown_count + latestRun.stale_count} subtext={`${latestRun.unknown_count} unknown · ${latestRun.stale_count} stale`} />
+                  <MetricCard label="Inaccessible / Unsup." value={latestRun.inaccessible_count + latestRun.unsupported_count} subtext={`${latestRun.inaccessible_count} blocked · ${latestRun.unsupported_count} unsup.`} />
+                </div>
+              </>
+            );
+          })()}
 
           <section className="card" style={{ marginBottom: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>

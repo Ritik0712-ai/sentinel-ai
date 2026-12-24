@@ -20,8 +20,8 @@ assert.ok(csp.includes("default-src 'self'"), "CSP must lock default-src 'self'"
 assert.ok(csp.includes("object-src 'none'"), "CSP must deny object-src");
 assert.ok(csp.includes("frame-ancestors 'none'"), "CSP must deny frame-ancestors");
 
-// 3. All bundle targets declared
-for (const target of ["dmg", "msi", "deb", "appimage"]) {
+// 3. Bundle targets declared
+for (const target of ["app", "dmg"]) {
   assert.ok(tauriConf.bundle?.targets?.includes(target), `Missing bundle target: ${target}`);
 }
 

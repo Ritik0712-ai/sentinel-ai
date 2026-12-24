@@ -93,7 +93,10 @@ describe("Milestone 3.3 — Sentinel Security Doctor (Deterministic Scored Check
     expect(run1.json.counts.pass).toBeGreaterThanOrEqual(2);
     expect(run1.json.counts.inaccessible).toBeGreaterThanOrEqual(1);
     expect(run1.json.coverage_pct).toBeGreaterThan(0);
-    expect(run1.json.coverage_pct).toBeLessThan(100);
+    expect(run1.json.coverage_pct).toBeLessThan(75);
+    expect(run1.json.assessment_status).toBe("partial");
+    expect(run1.json.grade).toBeNull();
+    expect(String(run1.json.coverage_warning)).toContain("Partial assessment");
 
     const portCheck = run1.json.checks.find((c: { check_code: string }) => c.check_code === "DOC-PORTS-01");
     expect(portCheck).toBeTruthy();

@@ -81,9 +81,42 @@ describe("project data boundaries", () => {
     expect((await owner.req("GET", `${base}/incidents/${a.incident}`)).status).toBe(404);
     expect((await owner.req("GET", `${base}/reports/${a.report}/download`)).status).toBe(404);
     expect((await owner.req("GET", `${base}/incidents/${b.incident}`)).status).toBe(200);
+
+    // Populate Sentinel 4.3 modules before full workspace deletion (regression for FK order + immutable audit ledger)
+    const repo = await owner.req("POST", `${base}/repositories`, { application_id: b.id, name: "south-repo", provider: "github", repo_url: `https://github.com/example/${randomUUID().slice(0, 8)}`, ownership_attested: true });
+    expect(repo.status).toBe(201);
+    expect((await owner.req("POST", `${base}/repositories/${repo.json.id}/scan-lockfile`, { lockfile_name: "package-lock.json", content: JSON.stringify({ packages: { "node_modules/lodash": { version: "4.17.20" } } }) })).status).toBe(201);
+    expect((await owner.req("POST", `${base}/remediation-prs`, { repository_id: repo.json.id, package_name: "lodash", from_version: "4.17.20", to_version: "4.17.21", authorization_attested: true })).status).toBe(201);
+    const dev = await owner.req("POST", `${base}/endpoint/devices`, { hostname: `del-${randomUUID().slice(0, 6)}.local`, display_name: "Delete Host", os_family: "macos", ownership_attested: true });
+    expect(dev.status).toBe(201);
+    expect((await owner.req("POST", `${base}/doctor/run`, { device_id: dev.json.id })).status).toBe(201);
+    const grp = await owner.req("POST", `${base}/fleet/groups`, { name: "Del Group" });
+    expect(grp.status).toBe(201);
+    expect((await owner.req("POST", `${base}/fleet/groups/${grp.json.id}/devices`, { device_id: dev.json.id })).status).toBe(201);
+    const cAcct = await owner.req("POST", `${base}/cloud/accounts`, { provider: "aws", account_identifier: "999988887777", display_name: "Del AWS", ownership_attested: true, read_only_attested: true });
+    expect(cAcct.status).toBe(201);
+    expect((await owner.req("POST", `${base}/cloud/accounts/${cAcct.json.id}/assessments`, { s3_buckets: [], security_groups: [], iam: { root_mfa_enabled: true } })).status).toBe(201);
+    expect((await owner.req("POST", `${base}/containers/scans`, { image_ref: "del:1", authorization_attested: true, config: { privileged: false, user: "1000" } })).status).toBe(201);
+    expect((await owner.req("POST", `${base}/defensive/ingest`, { source: "yara", events: [{ host_label: "del-host", event_code: "Y1", title: "benign test", severity: "low" }] })).status).toBe(202);
+
+    // Unauthorized analyst denied; wrong confirmation leaves workspace completely intact
+    expect((await analyst.req("POST", `${base}/permanent-deletion`, { confirmation: "Data workspace" })).status).toBe(403);
+    expect((await owner.req("POST", `${base}/permanent-deletion`, { confirmation: "WRONG NAME" })).status).toBe(400);
+    expect((await owner.req("GET", `${base}/incidents/${b.incident}`)).status).toBe(200);
+
+    // Full workspace deletion succeeds cleanly while keeping core.audit_records immutable & retained
     expect((await owner.req("POST", `${base}/permanent-deletion`, { confirmation: "Data workspace" })).status).toBe(200);
     expect((await owner.req("GET", base)).status).toBe(404);
     expect((await owner.req("GET", "/api/auth/get-session")).status).toBe(200);
+
+    const auditPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      const retained = await auditPool.query<{ n: number }>("select count(*)::int as n from core.audit_records where organisation_id=$1", [org.json.id]);
+      expect(retained.rows[0]!.n).toBeGreaterThan(0);
+      await expect(auditPool.query("delete from core.audit_records where organisation_id=$1", [org.json.id])).rejects.toThrow(/append-only/);
+    } finally {
+      await auditPool.end();
+    }
   });
 
   it("expires saved reports and processed telemetry and alerts on silent integrations", async () => {

@@ -165,6 +165,23 @@ function remediationForCategory(cat: DoctorCategory, osFamily: string): {
   };
 }
 
+export function classifyAssessmentStatus(verified: number, coveragePct: number): "unassessed" | "partial" | "complete" {
+  if (verified === 0) return "unassessed";
+  if (coveragePct < 75) return "partial";
+  return "complete";
+}
+
+export function buildCoverageWarning(status: "unassessed" | "partial" | "complete", coveragePct: number, total: number, verified: number): string | null {
+  const unverified = Math.max(0, total - verified);
+  if (status === "unassessed") {
+    return "No checks could be verified yet. Enroll a device and collect fresh telemetry before relying on Security Doctor.";
+  }
+  if (status === "partial") {
+    return `Partial assessment (${coveragePct}% coverage): ${unverified} of ${total} checks could not be verified (unknown, inaccessible, unsupported, or stale) and are excluded from this score. Do not treat this as a complete system security assessment.`;
+  }
+  return null;
+}
+
 export function computeDoctorSummary(checks: Array<{ status: DoctorCheckStatus }>) {
   const counts = {
     pass: 0,
@@ -179,8 +196,11 @@ export function computeDoctorSummary(checks: Array<{ status: DoctorCheckStatus }
   const verified = counts.pass + counts.fail;
   const coveragePct = total > 0 ? Math.round((verified / total) * 100) : 0;
   const score = verified > 0 ? Math.round((counts.pass / verified) * 100) : null;
-  const grade = gradeFromScore(score);
-  return { counts, total, verified, coveragePct, score, grade };
+  const assessmentStatus = classifyAssessmentStatus(verified, coveragePct);
+  // Never award a reassuring letter grade on a partial (<75% coverage) assessment
+  const grade = assessmentStatus === "complete" ? gradeFromScore(score) : null;
+  const coverageWarning = buildCoverageWarning(assessmentStatus, coveragePct, total, verified);
+  return { counts, total, verified, unverified: Math.max(0, total - verified), coveragePct, score, grade, assessmentStatus, coverageWarning };
 }
 
 export function registerSecurityDoctorRoutes(app: FastifyInstance, c: Ctx, scoped: ScopedFn) {
@@ -230,7 +250,17 @@ export function registerSecurityDoctorRoutes(app: FastifyInstance, c: Ctx, scope
             limit 10`,
           deviceFilter ? [p.orgId, deviceFilter] : [p.orgId],
         );
-        const latestRun = runsRes.rows[0] ?? null;
+        const enrichedRuns = runsRes.rows.map((r) => {
+          const assessmentStatus = classifyAssessmentStatus(r.verified_checks, r.coverage_pct);
+          return {
+            ...r,
+            grade: assessmentStatus === "complete" ? r.grade : null,
+            assessment_status: assessmentStatus,
+            unverified_count: Math.max(0, r.total_checks - r.verified_checks),
+            coverage_warning: buildCoverageWarning(assessmentStatus, r.coverage_pct, r.total_checks, r.verified_checks),
+          };
+        });
+        const latestRun = enrichedRuns[0] ?? null;
         const checksRes = latestRun
           ? await cl.query(
               `select id, run_id, device_id, device_name, check_code, category, title, status, severity,
@@ -248,7 +278,7 @@ export function registerSecurityDoctorRoutes(app: FastifyInstance, c: Ctx, scope
         return {
           devices: devicesRes.rows,
           latest_run: latestRun,
-          runs: runsRes.rows,
+          runs: enrichedRuns,
           checks: checksRes.rows,
         };
       }),
@@ -773,6 +803,9 @@ export function registerSecurityDoctorRoutes(app: FastifyInstance, c: Ctx, scope
           score: summary.score,
           grade: summary.grade,
           coverage_pct: summary.coveragePct,
+          assessment_status: summary.assessmentStatus,
+          unverified_count: summary.unverified,
+          coverage_warning: summary.coverageWarning,
           counts: summary.counts,
           limitations: limitations.slice(0, 10),
           checks: savedChecks,

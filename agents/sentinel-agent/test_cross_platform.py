@@ -69,9 +69,9 @@ class TestCrossPlatformCollectors(unittest.TestCase):
             self.assertEqual(cfg, [])
 
     def test_optional_defensive_adapters_probe_gracefully(self):
-        with patch("defensive_adapters.shutil.which", return_value=None):
+        with patch("defensive_adapters.find_binary", return_value=None):
             res = probe_optional_scanners()
-            self.assertEqual(len(res), 3)
+            self.assertEqual(len(res), 4)
             self.assertTrue(all(r["status"] == "unavailable" for r in res))
 
 
