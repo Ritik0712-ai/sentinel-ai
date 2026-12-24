@@ -173,6 +173,46 @@ export async function mintDeviceCredential(
   return { ...r.rows[0], raw_key: rawKey };
 }
 
+export async function rotateDeviceCredential(
+  cl: pg.PoolClient,
+  input: { orgId: string; userId: string; deviceId: string; expiresInDays?: number; requestId?: string },
+) {
+  const dev = await cl.query("select id, status from endpoint.devices where id=$1 and organisation_id=$2", [input.deviceId, input.orgId]);
+  if (!dev.rows[0]) throw notFound();
+  if (dev.rows[0].status === "revoked") {
+    throw new AppError(409, "device_revoked", "Cannot rotate credentials for a revoked device");
+  }
+  const rev = await cl.query(
+    "update endpoint.device_credentials set status='revoked', revoked_at=now() where device_id=$1 and organisation_id=$2 and status='active'",
+    [input.deviceId, input.orgId],
+  );
+  const rawKey = `snt_dev_${randomBytes(24).toString("hex")}`;
+  const prefix = rawKey.slice(0, 14);
+  const digest = sha256Hex(rawKey);
+  const expiresAt = input.expiresInDays
+    ? new Date(Date.now() + input.expiresInDays * 86400 * 1000)
+    : new Date(Date.now() + 90 * 86400 * 1000);
+  const r = await cl.query(
+    `insert into endpoint.device_credentials
+      (organisation_id, device_id, key_prefix, key_digest, capabilities, expires_at, created_by)
+     values ($1,$2,$3,$4,$5,$6,$7)
+     returning id, device_id, key_prefix, capabilities, status, expires_at, created_at`,
+    [input.orgId, input.deviceId, prefix, digest, ["device:ingest"], expiresAt, input.userId],
+  );
+  const revokedCount = rev.rowCount ?? 0;
+  await writeAudit(cl, {
+    orgId: input.orgId,
+    actorId: input.userId,
+    action: "endpoint.credential.rotate",
+    targetType: "endpoint_device",
+    targetId: input.deviceId,
+    result: "success",
+    requestId: input.requestId,
+    metadata: { key_prefix: prefix, revoked_count: revokedCount },
+  });
+  return { ...r.rows[0], raw_key: rawKey, revoked_count: revokedCount };
+}
+
 export async function revokeDevice(
   cl: pg.PoolClient,
   input: { orgId: string; userId: string; deviceId: string; requestId?: string },
@@ -270,6 +310,13 @@ export async function ingestEndpointBatch(
     let accepted = 0;
     let deduplicated = 0;
     let findingsTriggered = 0;
+    const triggeredAlerts: Array<{ category: string; check_code: string; severity: string; title: string }> = [];
+    const recordAlert = (category: string, checkCode: string, severity: string, title: string) => {
+      findingsTriggered++;
+      if (triggeredAlerts.length < 20) {
+        triggeredAlerts.push({ category, check_code: checkCode, severity, title });
+      }
+    };
 
     // Load approved port baselines for this device once per batch
     const baselineRows = await cl.query<{ protocol: string; port: number; bind_scope: string; approved: boolean }>(
@@ -365,12 +412,13 @@ export async function ingestEndpointBatch(
             bindScope === "all_interfaces" ? "high" : bindScope === "specific_interface" ? "medium" : "low";
           const procName = typeof p.process_name === "string" ? p.process_name : "unknown";
 
+          const portTitle = `Unapproved ${proto.toUpperCase()} listener on port ${portNum} (${procName}, ${bindScope})`;
           await upsertFinding(cl, {
             orgId: principal.organisationId,
             deviceId: principal.deviceId,
             category: "port",
             checkCode,
-            title: `Unapproved ${proto.toUpperCase()} listener on port ${portNum} (${procName}, ${bindScope})`,
+            title: portTitle,
             severity,
             confidence: "high",
             evidence: {
@@ -389,7 +437,7 @@ export async function ingestEndpointBatch(
                 : `Verify '${procName}' on port ${portNum}. If expected for local development, click 'Approve to Baseline' in Sentinel AI.`,
             mitreAttackRef: "T1571",
           });
-          findingsTriggered++;
+          recordAlert("port", checkCode, severity, portTitle);
         }
 
         // Resolve port findings that are no longer listening
@@ -416,12 +464,14 @@ export async function ingestEndpointBatch(
           const isTempExec = /^(\/tmp\/|\/var\/tmp\/|\/private\/tmp\/)/i.test(exePath);
 
           if (isTempExec) {
+            const pCode = `temp_exec_${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}`;
+            const pTitle = `Process running from temporary directory: ${name}`;
             await upsertFinding(cl, {
               orgId: principal.organisationId,
               deviceId: principal.deviceId,
               category: "process",
-              checkCode: `temp_exec_${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}`,
-              title: `Process running from temporary directory: ${name}`,
+              checkCode: pCode,
+              title: pTitle,
               severity: "high",
               confidence: "medium",
               evidence: {
@@ -434,21 +484,23 @@ export async function ingestEndpointBatch(
               remediation: `Inspect process '${name}' executing from '${exePath}'. Confirm whether it is a known temporary build tool or unexpected binary.`,
               mitreAttackRef: "T1059",
             });
-            findingsTriggered++;
+            recordAlert("process", pCode, "high", pTitle);
           } else if (cpuPct >= 95 || memPct >= 85) {
+            const rCode = `resource_spike_${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}`;
+            const rTitle = `Abnormal resource consumption by ${name} (CPU ${cpuPct}%, MEM ${memPct}%)`;
             await upsertFinding(cl, {
               orgId: principal.organisationId,
               deviceId: principal.deviceId,
               category: "process",
-              checkCode: `resource_spike_${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}`,
-              title: `Abnormal resource consumption by ${name} (CPU ${cpuPct}%, MEM ${memPct}%)`,
+              checkCode: rCode,
+              title: rTitle,
               severity: "medium",
               confidence: "low",
               evidence: { pid: pr.pid ?? null, name, cpu_pct: cpuPct, mem_pct: memPct, collection_mode: "periodic_snapshot" },
               remediation: `Check whether '${name}' is performing an expected heavy workload or behaving abnormally.`,
               mitreAttackRef: "T1496",
             });
-            findingsTriggered++;
+            recordAlert("process", rCode, "medium", rTitle);
           }
         }
       }
@@ -463,12 +515,13 @@ export async function ingestEndpointBatch(
         const filePath = typeof safePayload.file_path === "string" ? safePayload.file_path : "unknown";
         const checkCode = `fim_${ev.event_type.replace("fim.", "")}_${sha256Hex(filePath).slice(0, 16)}`;
         const severity = ev.event_type === "fim.created" ? "medium" : "high";
+        const fimTitle = `File integrity change (${ev.event_type.replace("fim.", "")}): ${filePath}`;
         await upsertFinding(cl, {
           orgId: principal.organisationId,
           deviceId: principal.deviceId,
           category: "fim",
           checkCode,
-          title: `File integrity change (${ev.event_type.replace("fim.", "")}): ${filePath}`,
+          title: fimTitle,
           severity,
           confidence: "high",
           evidence: {
@@ -482,7 +535,7 @@ export async function ingestEndpointBatch(
           remediation: `Verify whether the change to '${filePath}' was authorized. If legitimate, update the FIM baseline; otherwise restore from backup.`,
           mitreAttackRef: "T1565.001",
         });
-        findingsTriggered++;
+        recordAlert("fim", checkCode, severity, fimTitle);
       }
 
       // EP-04: OS Security Configuration Assessment
@@ -528,7 +581,7 @@ export async function ingestEndpointBatch(
               remediation: chk.remediation,
               mitreAttackRef: chk.mitre ?? null,
             });
-            findingsTriggered++;
+            recordAlert("config", chk.code, chk.severity, chk.title);
           } else if (val === true) {
             await cl.query(
               "update endpoint.os_findings set status='resolved', last_observed_at=now() where device_id=$1 and organisation_id=$2 and category='config' and check_code=$3 and status='open'",
@@ -565,7 +618,7 @@ export async function ingestEndpointBatch(
       [principal.deviceId, principal.organisationId],
     );
 
-    return { accepted, deduplicated, findings_triggered: findingsTriggered, device_id: principal.deviceId };
+    return { accepted, deduplicated, findings_triggered: findingsTriggered, triggered_alerts: triggeredAlerts, device_id: principal.deviceId };
   });
 }
 

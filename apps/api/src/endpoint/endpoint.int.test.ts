@@ -119,6 +119,57 @@ describe("Sentinel AI 3.0 Endpoint Security (Enrollment, Device Credentials, Det
     const ingestJson = ingestRes.json();
     expect(ingestJson.accepted).toBe(4);
     expect(ingestJson.findings_triggered).toBeGreaterThanOrEqual(3);
+    expect(Array.isArray(ingestJson.triggered_alerts)).toBe(true);
+    expect((ingestJson.triggered_alerts as Array<{ category: string }>).some((a) => a.category === "port")).toBe(true);
+    expect((ingestJson.triggered_alerts as Array<{ category: string }>).some((a) => a.category === "fim")).toBe(true);
+
+    // 4b. Rotate device credential -> old key denied (401), new key accepted (202)
+    const rotRes = await ownerA.req("POST", `/api/v1/organisations/${orgA}/endpoint/devices/${deviceId}/credentials/rotate`, {
+      expires_in_days: 90,
+    });
+    expect(rotRes.status).toBe(201);
+    const rotatedKey = rotRes.json.raw_key as string;
+    expect(rotatedKey.startsWith("snt_dev_")).toBe(true);
+    expect(rotRes.json.revoked_count).toBeGreaterThanOrEqual(1);
+
+    const oldKeyAfterRot = await t.app.inject({
+      method: "POST",
+      url: "/api/v1/endpoint/ingest",
+      headers: { authorization: `Bearer ${rawKey}`, "content-type": "application/json" },
+      payload: {
+        device_id: deviceId,
+        events: [{
+          external_event_id: "hb-old-key",
+          schema_version: "1.0",
+          occurred_at: nowIso,
+          event_type: "device.heartbeat",
+          severity: "info",
+          summary: "Old key heartbeat",
+          payload: {},
+        }],
+      },
+    });
+    expect(oldKeyAfterRot.statusCode).toBe(401);
+
+    const newKeyAfterRot = await t.app.inject({
+      method: "POST",
+      url: "/api/v1/endpoint/ingest",
+      headers: { authorization: `Bearer ${rotatedKey}`, "content-type": "application/json" },
+      payload: {
+        device_id: deviceId,
+        agent_version: "3.2.0",
+        events: [{
+          external_event_id: "hb-rotated-key",
+          schema_version: "1.0",
+          occurred_at: nowIso,
+          event_type: "device.heartbeat",
+          severity: "info",
+          summary: "Rotated key heartbeat",
+          payload: {},
+        }],
+      },
+    });
+    expect(newKeyAfterRot.statusCode).toBe(202);
 
     // 5. Verify overview shows the 3 deterministic findings (port, fim, config)
     const ov = await ownerA.req("GET", `/api/v1/organisations/${orgA}/endpoint/overview`);

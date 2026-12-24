@@ -125,7 +125,7 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
   const [displayName, setDisplayName] = useState("");
   const [osFamily, setOsFamily] = useState<"macos" | "linux" | "windows">("macos");
   const [attested, setAttested] = useState(false);
-  const [mintedCred, setMintedCred] = useState<{ deviceId: string; hostname: string; raw_key: string; key_prefix: string } | null>(null);
+  const [mintedCred, setMintedCred] = useState<{ deviceId: string; hostname: string; raw_key: string; key_prefix: string; rotated?: boolean; revoked_count?: number } | null>(null);
 
   // Proposal form
   const [propDeviceId, setPropDeviceId] = useState("");
@@ -181,6 +181,29 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
       return;
     }
     setMintedCred({ deviceId: dev.id, hostname: dev.hostname, raw_key: r.data.raw_key, key_prefix: r.data.key_prefix });
+  }
+
+  async function rotateCredential(dev: EndpointDevice) {
+    setErr("");
+    setMsg("");
+    const r = await api<{ raw_key: string; key_prefix: string; revoked_count?: number }>(
+      "POST",
+      `/api/v1/organisations/${orgId}/endpoint/devices/${dev.id}/credentials/rotate`,
+      { expires_in_days: 90 },
+    );
+    if (!r.ok || !r.data) {
+      setErr(errMsg(r, "Failed to rotate device credential (requires MFA for privileged roles)"));
+      return;
+    }
+    setMintedCred({
+      deviceId: dev.id,
+      hostname: dev.hostname,
+      raw_key: r.data.raw_key,
+      key_prefix: r.data.key_prefix,
+      rotated: true,
+      revoked_count: r.data.revoked_count,
+    });
+    setMsg(`Rotated credential for '${dev.display_name}' (${r.data.revoked_count ?? 0} previous key(s) revoked).`);
   }
 
   async function toggleStatus(dev: EndpointDevice) {
@@ -322,13 +345,23 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
       {mintedCred && (
         <div className="card" style={{ borderColor: "var(--acc-border)", marginBottom: 16 }}>
           <div className="card-title-row">
-            <h3>One-Time Device Credential — {mintedCred.hostname}</h3>
+            <h3>
+              {mintedCred.rotated ? "Rotated" : "One-Time"} Device Credential — {mintedCred.hostname}
+            </h3>
             <button type="button" className="sec btn-sm" onClick={() => setMintedCred(null)}>Dismiss Secret</button>
           </div>
-          <p className="sub" style={{ marginBottom: 8 }}>Save this credential now; it is scoped strictly to <code>device:ingest</code> for this device and will not be shown again.</p>
+          <p className="sub" style={{ marginBottom: 8 }}>
+            {mintedCred.rotated
+              ? `Previous active key(s) revoked (${mintedCred.revoked_count ?? 0}). Update your local agent with the rotated token below:`
+              : <>Save this credential now; it is scoped strictly to <code>device:ingest</code> for this device and will not be shown again.</>}
+          </p>
           <CodeBlock
-            label="Native Agent Enrollment Commands"
-            code={`python3 agents/sentinel-agent/sentinel_agent.py enroll \\\n  --api-url ${data?.ingest_endpoint ?? "http://127.0.0.1:4000/api/v1/endpoint/ingest"} \\\n  --device-id ${mintedCred.deviceId} \\\n  --token ${mintedCred.raw_key}\n\npython3 agents/sentinel-agent/sentinel_agent.py once`}
+            label={mintedCred.rotated ? "Rotate Local Agent Token" : "Native Agent Enrollment Commands"}
+            code={
+              mintedCred.rotated
+                ? `python3 agents/sentinel-agent/sentinel_agent.py rotate-token \\\n  --token ${mintedCred.raw_key}\n\npython3 agents/sentinel-agent/sentinel_agent.py once`
+                : `python3 agents/sentinel-agent/sentinel_agent.py enroll \\\n  --api-url ${data?.ingest_endpoint ?? "http://127.0.0.1:4000/api/v1/endpoint/ingest"} \\\n  --device-id ${mintedCred.deviceId} \\\n  --token ${mintedCred.raw_key}\n\npython3 agents/sentinel-agent/sentinel_agent.py once`
+            }
           />
         </div>
       )}
@@ -393,6 +426,7 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
                     )}
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
                       <button className="sec" onClick={() => mintCredential(d)}>Mint Agent Key</button>
+                      {d.status !== "revoked" && <button className="sec" onClick={() => rotateCredential(d)}>Rotate Key</button>}
                       <button className="sec" onClick={() => runOsvCheck(d)}>Check OSV Packages</button>
                       <button className="sec" onClick={() => toggleStatus(d)}>{d.status === "paused" ? "Resume" : "Pause"}</button>
                       {d.status !== "revoked" && <button className="sec" onClick={() => revokeDevice(d)}>Revoke</button>}
@@ -401,6 +435,26 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="card-title-row">
+              <h2 style={{ margin: 0 }}>Persistent Background Monitoring &amp; Local Notifications (v3.2)</h2>
+              <span className="badge badge-info">Opt-In User Login Session</span>
+            </div>
+            <p className="sub" style={{ marginBottom: 12 }}>
+              Background persistence runs <strong>only while your user account is logged in</strong> (macOS <code>launchd</code> LaunchAgent, Linux <code>systemd --user</code>, or Windows per-user Task). Pre-login system daemons and privileged components are never installed automatically.
+            </p>
+            <div className="grid2">
+              <CodeBlock
+                label="Opt-in Background Service Lifecycle"
+                code={`# Preview template without installing:\npython3 agents/sentinel-agent/sentinel_agent.py service-template\n\n# Install login-session service (explicit consent required):\npython3 agents/sentinel-agent/sentinel_agent.py service-install --authorize --interval 60\n\n# Manual lifecycle controls:\npython3 agents/sentinel-agent/sentinel_agent.py start   # or stop | restart | pause | resume | status\npython3 agents/sentinel-agent/sentinel_agent.py service-uninstall`}
+              />
+              <CodeBlock
+                label="Local Notifications, Quiet Hours & Summaries"
+                code={`# Configure quiet hours & duplicate suppression (1h default):\npython3 agents/sentinel-agent/sentinel_agent.py notify-config \\\n  --min-severity medium --dedup-seconds 3600 \\\n  --quiet-start 22:00 --quiet-end 07:00\n\n# Inspect / acknowledge alerts & print weekly summary:\npython3 agents/sentinel-agent/sentinel_agent.py notify-list --unacked\npython3 agents/sentinel-agent/sentinel_agent.py notify-ack --all\npython3 agents/sentinel-agent/sentinel_agent.py summary --period weekly`}
+              />
+            </div>
           </div>
         </div>
       ) : tab === "findings" ? (
