@@ -20,22 +20,25 @@ A self-contained, local-first macOS desktop application under `apps/desktop/` th
 - **Mode B (Local Loopback Default):** Connects strictly to `http://127.0.0.1:4000` / `localhost`. PostgreSQL, Docker, and Ollama are **not bundled** — install them via `./scripts/install-local.sh`.
 
 ## Build & Launch (Apple Silicon M2)
-```bash
-# Launch the packaged unsigned local build (works from any working directory)
-open "/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target/release/bundle/macos/Sentinel AI.app"
 
-# Run automated bridge & Python agent checks
+No paid Apple Developer membership is required to build the desktop app locally from source. Follow the [README's portable download, prerequisites, build and enrollment guide](../README.md#download-and-run-the-desktop-app-macos). A public signed/notarized installer is not currently supplied.
+
+From the repository root, after installing the free prerequisites:
+
+```bash
+cd apps/desktop
+pnpm dlx @tauri-apps/cli@2 build --bundles app
+open "src-tauri/target/release/bundle/macos/Sentinel AI.app"
+```
+
+The default bundle location is `apps/desktop/src-tauri/target/release/bundle/macos/Sentinel AI.app`. If you configure Cargo to use a different target directory, the same `release/bundle/macos/` path is under that directory. The build runs `scripts/sync-agent-resources.mjs` automatically. A Python 3 runtime is required on the host.
+
+From the repository root, you can run these optional checks:
+
+```bash
 node apps/desktop/scripts/validate-bridge.test.mjs
 python3 -m unittest discover -s agents/sentinel-agent -p "test_*.py" -v
 ```
 
-- **Rebuild (SSD caches protect internal disk):**
-  ```bash
-  export RUSTUP_HOME="/Volumes/RitikSSD 1/DeveloperCaches/rustup"
-  export CARGO_HOME="/Volumes/RitikSSD 1/DeveloperCaches/cargo"
-  export CARGO_TARGET_DIR="/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target"
-  export PATH="/opt/homebrew/opt/rustup/bin:$CARGO_HOME/bin:$PATH"
-  cd apps/desktop && pnpm dlx @tauri-apps/cli@2 build --bundles app
-  ```
-- **DMG artifact:** Packaged cleanly via `hdiutil create` at `/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target/release/bundle/dmg/Sentinel AI_3.4.0_aarch64.dmg`.
-- **Signing & notarization (`B15`):** Local build is **unsigned** (Apple Developer Program $99/yr is blocked under strict `₹0` spend). Never disable macOS Gatekeeper or SmartScreen globally.
+- **Signing & notarization (`B15`):** The local development build is not Developer ID signed/notarized for public distribution. Keep Gatekeeper, SIP, and SmartScreen enabled. No paid membership is required for the documented source-build route.
+- **Platform support:** Apple Silicon M2 is verified; Intel macOS, Linux and Windows remain unverified. See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md).
