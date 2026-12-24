@@ -46,6 +46,7 @@ from collectors import fim as fim_mod
 from collectors import linux as linux_col
 from collectors import macos as macos_col
 from collectors import windows as windows_col
+import defensive_adapters as def_adapters
 from notify import NotificationManager
 from queue_store import BoundedEventQueue
 import service_manager as svc_mgr
@@ -561,6 +562,375 @@ def _run_persistent_loop(state_dir: str, interval: int, inventory_interval: int,
     return 0
 
 
+def _read_secret_token(arg_val: str | None, use_stdin: bool) -> str:
+    if arg_val and arg_val.strip():
+        return arg_val.strip()
+    env_tok = os.environ.get("SENTINEL_ENROLL_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    if use_stdin:
+        return sys.stdin.read().strip()
+    return ""
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def collect_local_snapshot(state_dir: str) -> dict[str, Any]:
+    col = get_collector()
+    host = col.collect_host_info()
+    ports, port_blinds = col.collect_listening_ports()
+    conns, conn_blinds = col.collect_network_connections(limit=80) if hasattr(col, "collect_network_connections") else ([], [])
+    procs, proc_blinds = col.collect_process_snapshot(limit=60)
+    configs, cfg_blinds = col.collect_security_config()
+    sw = col.collect_software_inventory(limit=120)
+    scanners = def_adapters.probe_optional_scanners()
+    blind_spots = list(dict.fromkeys(port_blinds + conn_blinds + proc_blinds + cfg_blinds))
+    snap = {
+        "collected_at": utc_now(),
+        "hostname": socket.gethostname(),
+        "host": host,
+        "listening_ports": ports[:120],
+        "connections": conns[:80],
+        "processes": procs[:60],
+        "software": sw[:120],
+        "security_config": configs,
+        "scanners": scanners,
+        "blind_spots": blind_spots,
+    }
+    save_json_secure(os.path.join(state_dir, "snapshot_latest.json"), snap)
+    return snap
+
+
+def run_local_doctor(state_dir: str) -> dict[str, Any]:
+    col = get_collector()
+    host = col.collect_host_info()
+    creds = load_json(os.path.join(state_dir, "credentials.json"), None)
+    cfg = load_json(os.path.join(state_dir, "config.json"), {})
+    health = load_json(os.path.join(state_dir, "health.json"), {})
+    ports, port_blinds = col.collect_listening_ports()
+    configs, cfg_blinds = col.collect_security_config()
+    scanners = def_adapters.probe_optional_scanners()
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat().replace("+00:00", "Z")
+    cfg_by_code = {str(c.get("check_code", "")).upper(): c for c in configs}
+
+    checks: list[dict[str, Any]] = []
+
+    # 1. Agent health & heartbeat freshness
+    last_ok_dt = _parse_iso_utc(health.get("last_heartbeat_ok_at"))
+    if not creds:
+        checks.append({
+            "check_code": "DOC-HEALTH-01",
+            "title": "Endpoint agent health and telemetry freshness",
+            "status": "unknown",
+            "severity": "medium",
+            "confidence": "high",
+            "evidence": "Device is not enrolled yet.",
+            "explanation": "No enrollment credential is stored for this mode.",
+            "remediation": "Complete guided enrollment in Settings or the Onboarding Wizard.",
+            "verification": "Confirm a fresh successful sync timestamp appears in Security Overview.",
+        })
+    elif last_ok_dt is None:
+        checks.append({
+            "check_code": "DOC-HEALTH-01",
+            "title": "Endpoint agent health and telemetry freshness",
+            "status": "unknown",
+            "severity": "medium",
+            "confidence": "high",
+            "evidence": f"Last status: {health.get('last_status') or 'never synced'}",
+            "explanation": "Device is enrolled but has not completed a verified sync yet.",
+            "remediation": "Click Collect Once or Start Monitoring and check backend reachability.",
+            "verification": "Confirm last verified sync is within the past 10 minutes.",
+        })
+    else:
+        age_s = max(0, int((now_dt - last_ok_dt).total_seconds()))
+        if age_s <= 600:
+            checks.append({
+                "check_code": "DOC-HEALTH-01",
+                "title": "Endpoint agent health and telemetry freshness",
+                "status": "pass",
+                "severity": "info",
+                "confidence": "high",
+                "evidence": f"Last verified sync {age_s}s ago ({health.get('last_heartbeat_ok_at')}).",
+                "explanation": "Telemetry is fresh and authenticated.",
+                "remediation": "No action needed.",
+                "verification": "Keep monitoring running or run Collect Once before audits.",
+            })
+        else:
+            checks.append({
+                "check_code": "DOC-HEALTH-01",
+                "title": "Endpoint agent health and telemetry freshness",
+                "status": "stale",
+                "severity": "medium",
+                "confidence": "high",
+                "evidence": f"Last verified sync was {age_s // 60} minute(s) ago.",
+                "explanation": "Telemetry is older than 10 minutes; posture may have drifted.",
+                "remediation": "Start monitoring or click Collect Once to refresh telemetry.",
+                "verification": "Confirm last verified sync updates to within 10 minutes.",
+            })
+
+    # 2. Application Firewall
+    fw = cfg_by_code.get("MACOS_FIREWALL_STATUS") or cfg_by_code.get("LINUX_FIREWALL_STATUS") or cfg_by_code.get("WINDOWS_FIREWALL_STATUS")
+    if fw:
+        fw_on = bool((fw.get("evidence") or {}).get("enabled"))
+        checks.append({
+            "check_code": "DOC-FW-01",
+            "title": "Host Application Firewall",
+            "status": "pass" if fw_on else "fail",
+            "severity": "info" if fw_on else "medium",
+            "confidence": "high",
+            "evidence": fw.get("title", ""),
+            "explanation": "Blocks unsolicited inbound connections to local services.",
+            "remediation": fw.get("remediation") or "Enable your operating system firewall.",
+            "verification": "Re-run Security Doctor after updating firewall settings.",
+        })
+    else:
+        checks.append({
+            "check_code": "DOC-FW-01",
+            "title": "Host Application Firewall",
+            "status": "inaccessible",
+            "severity": "info",
+            "confidence": "medium",
+            "evidence": "; ".join(cfg_blinds) or "Firewall state unreadable without elevation.",
+            "explanation": "Non-root agent could not confirm firewall state.",
+            "remediation": "Verify manually in System Settings → Network → Firewall.",
+            "verification": "Confirm firewall is enabled in OS settings.",
+        })
+
+    # 3. Disk Encryption / FileVault
+    enc = cfg_by_code.get("MACOS_FILEVAULT_STATUS") or cfg_by_code.get("LINUX_ENCRYPTION_STATUS") or cfg_by_code.get("WINDOWS_BITLOCKER_STATUS")
+    if enc:
+        enc_on = bool((enc.get("evidence") or {}).get("enabled"))
+        checks.append({
+            "check_code": "DOC-ENC-01",
+            "title": "Full-Disk Encryption",
+            "status": "pass" if enc_on else "fail",
+            "severity": "info" if enc_on else "high",
+            "confidence": "high",
+            "evidence": enc.get("title", ""),
+            "explanation": "Protects local data and credentials if the device is lost or stolen.",
+            "remediation": enc.get("remediation") or "Enable FileVault / full-disk encryption.",
+            "verification": "Re-run Security Doctor after encryption is enabled.",
+        })
+    else:
+        checks.append({
+            "check_code": "DOC-ENC-01",
+            "title": "Full-Disk Encryption",
+            "status": "inaccessible",
+            "severity": "info",
+            "confidence": "medium",
+            "evidence": "Disk encryption status unavailable without elevation.",
+            "explanation": "Non-root agent could not verify full-disk encryption.",
+            "remediation": "Check System Settings → Privacy & Security → FileVault.",
+            "verification": "Confirm FileVault shows On.",
+        })
+
+    # 4. OS Binary Verification / Gatekeeper
+    gk = cfg_by_code.get("MACOS_GATEKEEPER_STATUS")
+    if gk:
+        gk_on = bool((gk.get("evidence") or {}).get("enabled"))
+        checks.append({
+            "check_code": "DOC-OS-01",
+            "title": "OS Application Verification (Gatekeeper)",
+            "status": "pass" if gk_on else "fail",
+            "severity": "info" if gk_on else "high",
+            "confidence": "high",
+            "evidence": gk.get("title", ""),
+            "explanation": "Gatekeeper restricts unverified applications from launching.",
+            "remediation": gk.get("remediation") or "Keep Gatekeeper enabled.",
+            "verification": "Run Security Doctor again after verifying OS settings.",
+        })
+    elif host.get("os_family") == "macos":
+        checks.append({
+            "check_code": "DOC-OS-01",
+            "title": "OS Application Verification (Gatekeeper)",
+            "status": "unknown",
+            "severity": "info",
+            "confidence": "medium",
+            "evidence": "spctl --status returned no output.",
+            "explanation": "Unable to read Gatekeeper state.",
+            "remediation": "Check System Settings → Privacy & Security.",
+            "verification": "Confirm Gatekeeper assessments are enabled.",
+        })
+    else:
+        checks.append({
+            "check_code": "DOC-OS-01",
+            "title": "OS Application Verification (Gatekeeper)",
+            "status": "unsupported",
+            "severity": "info",
+            "confidence": "high",
+            "evidence": f"Not applicable on {host.get('os_family')}.",
+            "explanation": "macOS-specific Gatekeeper check.",
+            "remediation": "Use platform-native code-signing controls.",
+            "verification": "Not required on this OS.",
+        })
+
+    # 5. Listening services exposure
+    exposed = [p for p in ports if p.get("bind_scope") in ("all_interfaces", "specific_interface")]
+    if exposed:
+        sample = ", ".join(f"{p.get('process_name', 'unknown')}:{p.get('port')}" for p in exposed[:6])
+        checks.append({
+            "check_code": "DOC-PORTS-01",
+            "title": "Non-loopback listening services",
+            "status": "fail",
+            "severity": "medium",
+            "confidence": "medium",
+            "evidence": f"{len(exposed)} non-loopback listener(s) observed ({sample}).",
+            "explanation": "Services bound beyond 127.0.0.1/::1 may be reachable on your local network depending on firewall rules.",
+            "remediation": "Review whether each service requires LAN exposure; prefer binding dev servers to 127.0.0.1.",
+            "verification": "Re-run Security Doctor and inspect Network Activity after tightening bindings.",
+        })
+    elif ports or not port_blinds:
+        checks.append({
+            "check_code": "DOC-PORTS-01",
+            "title": "Non-loopback listening services",
+            "status": "pass",
+            "severity": "info",
+            "confidence": "medium",
+            "evidence": f"Observed {len(ports)} listener(s); all bound to loopback.",
+            "explanation": "No user-owned services appear bound to all interfaces (root-owned sockets require elevation).",
+            "remediation": "No action needed.",
+            "verification": "Inspect Network Activity periodically.",
+        })
+    else:
+        checks.append({
+            "check_code": "DOC-PORTS-01",
+            "title": "Non-loopback listening services",
+            "status": "inaccessible",
+            "severity": "info",
+            "confidence": "low",
+            "evidence": "; ".join(port_blinds),
+            "explanation": "Listening socket list was unavailable.",
+            "remediation": "Ensure lsof or psutil is available.",
+            "verification": "Re-run Security Doctor.",
+        })
+
+    # 6. Process snapshot visibility (honest limitation)
+    checks.append({
+        "check_code": "DOC-PROC-01",
+        "title": "Process visibility (periodic snapshot)",
+        "status": "unknown",
+        "severity": "info",
+        "confidence": "high",
+        "evidence": "Non-root periodic ps snapshot only; not kernel EndpointSecurity execve streaming.",
+        "explanation": "Short-lived processes running between collection intervals cannot be guaranteed visible.",
+        "remediation": "Use on-demand osquery or OS auditing if continuous execve visibility is required.",
+        "verification": "Review the Processes tab for current active user/system snapshot.",
+    })
+
+    # 7. File Integrity Monitoring (authorized paths)
+    fim_paths = cfg.get("fim_paths", [])
+    if fim_paths:
+        has_base = os.path.exists(os.path.join(state_dir, "fim_baseline.json"))
+        checks.append({
+            "check_code": "DOC-FIM-01",
+            "title": "Authorized-path file integrity monitoring",
+            "status": "pass" if has_base else "unknown",
+            "severity": "info",
+            "confidence": "high",
+            "evidence": f"{len(fim_paths)} authorized path(s) configured (baseline={'present' if has_base else 'pending'}).",
+            "explanation": "Tracks SHA-256 changes strictly inside paths you explicitly authorize.",
+            "remediation": "No action needed." if has_base else "Run Collect Once to capture the initial baseline.",
+            "verification": "Verify baseline exists and alerts trigger on test modifications.",
+        })
+    else:
+        checks.append({
+            "check_code": "DOC-FIM-01",
+            "title": "Authorized-path file integrity monitoring",
+            "status": "unknown",
+            "severity": "info",
+            "confidence": "high",
+            "evidence": "No FIM baseline paths are configured yet.",
+            "explanation": "Sentinel never scans arbitrary personal files without explicit opt-in paths.",
+            "remediation": "Optionally register authorized config directories using sentinel_agent.py fim-add <path>.",
+            "verification": "Confirm your chosen path appears in agent status.",
+        })
+
+    # 8. Optional on-demand scanners
+    avail_tools = [s["binary"] for s in scanners if s.get("status") == "available"]
+    if avail_tools:
+        checks.append({
+            "check_code": "DOC-SCANNERS-01",
+            "title": "Optional on-demand scanners",
+            "status": "pass",
+            "severity": "info",
+            "confidence": "high",
+            "evidence": f"Installed (on-demand only): {', '.join(avail_tools)}.",
+            "explanation": "No background scanner daemons run by default to save CPU, memory, and battery.",
+            "remediation": "Keep scanners on demand; invoke via Sentinel CLI/dashboard when auditing.",
+            "verification": "Check the Vulnerabilities tab for scanner readiness.",
+        })
+    else:
+        checks.append({
+            "check_code": "DOC-SCANNERS-01",
+            "title": "Optional on-demand scanners",
+            "status": "unknown",
+            "severity": "info",
+            "confidence": "high",
+            "evidence": "No optional binaries (trivy, osqueryi, yara, clamscan) detected.",
+            "explanation": "Core endpoint monitoring continues without optional scanners.",
+            "remediation": "Optionally install free Homebrew packages for container/file/SQL checks.",
+            "verification": "Re-run Security Doctor after installing optional tools.",
+        })
+
+    passed = sum(1 for c in checks if c["status"] == "pass")
+    failed = sum(1 for c in checks if c["status"] == "fail")
+    unknown = sum(1 for c in checks if c["status"] == "unknown")
+    inaccessible = sum(1 for c in checks if c["status"] == "inaccessible")
+    unsupported = sum(1 for c in checks if c["status"] == "unsupported")
+    stale = sum(1 for c in checks if c["status"] == "stale")
+    total = len(checks)
+    verified = passed + failed
+    coverage_pct = round((verified / total) * 100) if total else 0
+    score = round((passed / verified) * 100) if verified else None
+    if verified == 0:
+        assessment_status = "unassessed"
+        grade = None
+        warning = "No checks could be verified yet. Collect fresh telemetry before relying on this assessment."
+    elif coverage_pct < 75:
+        assessment_status = "partial"
+        grade = None
+        warning = (
+            f"Partial assessment: only {coverage_pct}% ({verified}/{total}) of checks could be verified. "
+            f"{unknown + inaccessible + unsupported + stale} check(s) remain unverified and are excluded from the score."
+        )
+    else:
+        assessment_status = "complete"
+        grade = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D"
+        warning = None
+
+    report = {
+        "assessed_at": now_iso,
+        "hostname": socket.gethostname(),
+        "host": host,
+        "score": score,
+        "grade": grade,
+        "assessment_status": assessment_status,
+        "coverage_pct": coverage_pct,
+        "coverage_warning": warning,
+        "total_checks": total,
+        "verified_count": verified,
+        "passed_count": passed,
+        "failed_count": failed,
+        "unknown_count": unknown,
+        "inaccessible_count": inaccessible,
+        "unsupported_count": unsupported,
+        "stale_count": stale,
+        "checks": checks,
+        "scanners": scanners,
+        "methodology": "Score = round((passed / (passed + failed)) * 100). Unknown, inaccessible, unsupported, and stale checks are excluded from the denominator and reported explicitly.",
+    }
+    save_json_secure(os.path.join(state_dir, "doctor_latest.json"), report)
+    return report
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sentinel AI 3.2 Native Persistent Endpoint Agent")
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
@@ -568,11 +938,14 @@ def main() -> int:
 
     p_enr = sub.add_parser("enroll", help="Store scoped device credential (0600)")
     p_enr.add_argument("--endpoint", "--api-url", dest="endpoint", default="http://127.0.0.1:4000")
-    p_enr.add_argument("--device-token", "--token", dest="device_token", required=True)
+    p_enr.add_argument("--device-token", "--token", dest="device_token", default=None)
+    p_enr.add_argument("--token-stdin", action="store_true", help="Read device token securely from stdin")
     p_enr.add_argument("--device-id", dest="device_id", default=None)
+    p_enr.add_argument("--json", dest="as_json", action="store_true")
 
     p_rot = sub.add_parser("rotate-token", help="Atomically replace stored device token (0600)")
-    p_rot.add_argument("--device-token", "--token", dest="device_token", required=True)
+    p_rot.add_argument("--device-token", "--token", dest="device_token", default=None)
+    p_rot.add_argument("--token-stdin", action="store_true", help="Read device token securely from stdin")
 
     p_cfg = sub.add_parser("config", help="View or set collection intervals")
     p_cfg.add_argument("--interval", type=int, default=None)
@@ -627,31 +1000,52 @@ def main() -> int:
     p_sum.add_argument("--period", choices=["daily", "weekly"], default="daily")
     p_sum.add_argument("--notify", action="store_true")
 
-    sub.add_parser("uninstall", help="Stop agent, uninstall user service, and remove local state")
+    sub.add_parser("doctor", help="Run deterministic local Security Doctor assessment")
+    sub.add_parser("snapshot", help="Collect read-only local host, network, process, and software snapshot")
+
+    p_un = sub.add_parser("uninstall", help="Stop agent, uninstall user service, and remove local state")
+    p_un.add_argument("--yes", action="store_true", help="Confirm local state removal")
 
     args = parser.parse_args()
     sd = args.state_dir
 
     if args.cmd == "enroll":
+        token = _read_secret_token(args.device_token, args.token_stdin)
+        if not token:
+            print("ERROR: Missing device token (provide SENTINEL_ENROLL_TOKEN, --token-stdin, or --token).", file=sys.stderr)
+            return 1
         if not (args.endpoint.startswith("https://") or args.endpoint.startswith("http://127.0.0.1") or args.endpoint.startswith("http://localhost")):
             print("ERROR: Non-loopback endpoints must use HTTPS.", file=sys.stderr)
             return 1
-        save_json_secure(os.path.join(sd, "credentials.json"), {
+        cpath = os.path.join(sd, "credentials.json")
+        save_json_secure(cpath, {
             "endpoint": args.endpoint.rstrip("/"),
-            "device_token": args.device_token.strip(),
+            "device_token": token,
             "device_id": args.device_id.strip() if args.device_id else None,
             "enrolled_at": utc_now(),
         })
-        print(f"Enrolled device credentials securely at {os.path.join(sd, 'credentials.json')} (mode 0600).")
+        if args.as_json:
+            print(json.dumps({
+                "enrolled": True,
+                "endpoint": args.endpoint.rstrip("/"),
+                "device_id": args.device_id.strip() if args.device_id else None,
+                "state_dir": sd,
+            }))
+        else:
+            print(f"Enrolled device credentials securely at {cpath} (mode 0600).")
         return 0
 
     if args.cmd == "rotate-token":
+        token = _read_secret_token(args.device_token, args.token_stdin)
+        if not token:
+            print("ERROR: Missing device token (provide SENTINEL_ENROLL_TOKEN, --token-stdin, or --token).", file=sys.stderr)
+            return 1
         cpath = os.path.join(sd, "credentials.json")
         creds = load_json(cpath, None)
         if not creds:
             print("ERROR: Agent is not enrolled yet. Run enroll first.", file=sys.stderr)
             return 1
-        creds["device_token"] = args.device_token.strip()
+        creds["device_token"] = token
         creds["rotated_at"] = utc_now()
         save_json_secure(cpath, creds)
         print(f"Rotated device credential securely at {cpath} (mode 0600).")
@@ -750,13 +1144,19 @@ def main() -> int:
         creds = load_json(os.path.join(sd, "credentials.json"), None)
         cfg = load_json(os.path.join(sd, "config.json"), {})
         health = load_json(os.path.join(sd, "health.json"), {})
+        live_pid = svc_mgr.read_pid(sd)
+        agent_running = bool(live_pid and svc_mgr.is_pid_running(live_pid))
         qpath = os.path.join(sd, "queue.jsonl")
         q = BoundedEventQueue(qpath)
         nm = NotificationManager(sd)
         print(json.dumps({
             "agent_version": AGENT_VERSION,
+            "hostname": socket.gethostname(),
             "enrolled": bool(creds),
+            "device_id": creds.get("device_id") if creds else None,
             "endpoint": creds.get("endpoint") if creds else None,
+            "agent_running": agent_running,
+            "pid": live_pid if agent_running else None,
             "paused": bool(cfg.get("paused")),
             "interval_seconds": cfg.get("interval_seconds", 60),
             "inventory_interval_seconds": cfg.get("inventory_interval_seconds", 1800),
@@ -769,6 +1169,14 @@ def main() -> int:
             "unacked_notifications": len(nm.list_notifications(unacked_only=True, limit=200)),
             "host": get_collector().collect_host_info(),
         }, indent=2))
+        return 0
+
+    if args.cmd == "doctor":
+        print(json.dumps(run_local_doctor(sd), indent=2))
+        return 0
+
+    if args.cmd == "snapshot":
+        print(json.dumps(collect_local_snapshot(sd), indent=2))
         return 0
 
     if args.cmd == "service-template":

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -7,76 +7,108 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="shield" aria-hidden="true">S</span>
-        <div>
-          <h1>Sentinel AI Desktop</h1>
-          <p>Local-first security companion &amp; allowlisted agent bridge (v3.4.0)</p>
+    <!-- Guided First-Run Onboarding Wizard -->
+    <div id="onboarding-overlay" class="wizard-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="wizard-heading">
+      <div class="wizard-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div class="brand" style="padding:0;">
+            <span class="brand-mark" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            </span>
+            <div>
+              <div class="brand-title">Sentinel AI</div>
+              <div class="brand-sub">Desktop Security Companion · v3.4.0</div>
+            </div>
+          </div>
+          <span class="badge badge-nodot" id="wizard-step-label">Step 1 of 5</span>
+        </div>
+        <div class="wizard-progress" id="wizard-progress"></div>
+        <div id="wizard-body"></div>
+        <div class="wizard-foot" id="wizard-foot"></div>
+      </div>
+    </div>
+
+    <!-- Main Desktop Application Shell -->
+    <div id="app-shell" class="app-shell hidden">
+      <aside class="sidebar" aria-label="Primary navigation">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+          </span>
+          <div>
+            <div class="brand-title">Sentinel AI</div>
+            <div class="brand-sub">Security Companion</div>
+          </div>
+        </div>
+
+        <div class="mode-chip" id="sidebar-mode-chip">
+          <div class="mode-chip-top">
+            <span class="mode-chip-label" id="sidebar-mode-label">Mode A: Hosted</span>
+            <span class="badge" id="sidebar-conn-badge">Offline</span>
+          </div>
+          <span class="muted small truncate" id="sidebar-host-label">—</span>
+        </div>
+
+        <nav class="nav-group">
+          <div class="nav-section-label">Security</div>
+          <button type="button" class="nav-item active" data-tab="overview">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            Security Overview
+          </button>
+          <button type="button" class="nav-item" data-tab="doctor">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
+            Security Doctor
+          </button>
+          <button type="button" class="nav-item" data-tab="network">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            Network Activity
+          </button>
+          <button type="button" class="nav-item" data-tab="processes">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+            Processes
+          </button>
+          <button type="button" class="nav-item" data-tab="vulnerabilities">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            Vulnerabilities
+          </button>
+
+          <div class="nav-section-label">Operations</div>
+          <button type="button" class="nav-item" data-tab="monitoring">
+            <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            Monitoring
+          </button>
+          <button type="button" class="nav-item" data-tab="settings">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Settings
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-sidebar-dashboard" style="width:100%;">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            Open Web Dashboard
+          </button>
+          <div class="muted small" style="text-align:center;">v3.4.0 · Allowlisted Bridge</div>
+        </div>
+      </aside>
+
+      <main class="main" id="main-content"></main>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal">
+        <h3 id="modal-title">Confirm Action</h3>
+        <p id="modal-body"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="modal-cancel">Cancel</button>
+          <button type="button" class="btn btn-danger" id="modal-confirm">Confirm</button>
         </div>
       </div>
-      <div class="pill" id="mode-pill">Mode B: Local</div>
-    </header>
+    </div>
 
-    <main class="grid">
-      <section class="card">
-        <h2>1. Operating Mode &amp; Telemetry Disclosure</h2>
-        <div class="mode-row">
-          <button type="button" id="btn-mode-local" class="mode active">
-            <strong>Mode B: Local (Loopback Default)</strong>
-            <span>Connects to http://127.0.0.1:4000. Requires local PostgreSQL &amp; Ollama (not bundled). Telemetry &amp; AI stay on this machine.</span>
-          </button>
-          <button type="button" id="btn-mode-hosted" class="mode">
-            <strong>Mode A: Hosted HTTPS Beta</strong>
-            <span>Connects to Sentinel HTTPS backend (no local Docker/Ollama). Transmits metadata-only device posture, ports, and finding summaries. Hosted beta limit: 10 accounts, no autonomous host actions.</span>
-          </button>
-        </div>
-        <label class="consent">
-          <input type="checkbox" id="telemetry-consent" checked />
-          <span>I understand what metadata this operating mode collects and authorize only my own device.</span>
-        </label>
-        <div class="actions">
-          <button type="button" id="btn-save-mode">Save Mode</button>
-          <button type="button" class="sec" id="btn-open-dashboard">Open Full Dashboard</button>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>2. Monitoring Controls &amp; Agent Health</h2>
-        <p class="sub">All controls invoke the allowlisted Python agent bridge (no shell execution exposed to this UI).</p>
-        <div class="actions">
-          <button type="button" id="btn-status">Check Status</button>
-          <button type="button" class="sec" id="btn-start">Start</button>
-          <button type="button" class="sec" id="btn-stop">Stop</button>
-          <button type="button" class="sec" id="btn-restart">Restart</button>
-          <button type="button" class="sec" id="btn-once">Collect Once</button>
-          <button type="button" class="sec" id="btn-doctor">Security Doctor</button>
-          <button type="button" class="sec" id="btn-notify">Test Notification</button>
-          <button type="button" class="sec" id="btn-pause">Pause</button>
-          <button type="button" class="sec" id="btn-resume">Resume</button>
-          <button type="button" class="sec" id="btn-uninstall">Uninstall Agent</button>
-        </div>
-        <pre id="bridge-output" aria-live="polite">Ready. Click "Check Status" to query the local agent.</pre>
-      </section>
-
-      <section class="card">
-        <h2>3. Secure Device Credential (OS Keychain)</h2>
-        <p class="sub">Paste a scoped <code>snt_dev_*</code> token to store it in your operating system keyring (macOS Keychain / Windows Credential Manager / Secret Service).</p>
-        <div class="row">
-          <input type="password" id="token-input" placeholder="snt_dev_..." autocomplete="off" />
-          <button type="button" id="btn-store-token">Store in Keychain</button>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>4. Lifecycle &amp; Signing Status</h2>
-        <ul class="notes">
-          <li><strong>Install / Start / Stop / Restart / Update / Uninstall / Backup:</strong> managed via <code>agents/sentinel-agent/sentinel_agent.py</code> and <code>scripts/sentinel-local.sh</code>.</li>
-          <li><strong>Native packaging targets:</strong> macOS DMG, Windows MSI, Linux DEB &amp; AppImage configured in <code>tauri.conf.json</code>.</li>
-          <li><strong>Public distribution status (B15):</strong> Rust/Cargo toolchain is optional and Apple Developer signing ($99/yr) is blocked under strict ₹0 budget. Never disable Gatekeeper/SmartScreen.</li>
-        </ul>
-      </section>
-    </main>
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <script src="app.js"></script>
   </body>

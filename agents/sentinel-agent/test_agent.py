@@ -294,10 +294,49 @@ class TestSentinelEndpointAgent(unittest.TestCase):
             health = sa.load_json(os.path.join(sd, "health.json"), {})
             self.assertFalse(health.get("running", True))
 
-            # Clean uninstall removes state dir cleanly
-            un = subprocess.run([sys.executable, script, "--state-dir", sd, "uninstall"], capture_output=True, text=True, check=False)
+            # Clean uninstall removes state dir cleanly (supports optional --yes)
+            un = subprocess.run([sys.executable, script, "--state-dir", sd, "uninstall", "--yes"], capture_output=True, text=True, check=False)
             self.assertEqual(un.returncode, 0)
             self.assertFalse(os.path.exists(sd))
+
+    def test_env_token_enroll_doctor_snapshot_and_live_status(self):
+        with tempfile.TemporaryDirectory() as sd:
+            script = os.path.join(os.path.dirname(__file__), "sentinel_agent.py")
+            secret = "snt_dev_secret_env_test_1234567890"
+            env = {**os.environ, "SENTINEL_ENROLL_TOKEN": secret}
+            enr = subprocess.run(
+                [sys.executable, script, "--state-dir", sd, "enroll", "--api-url", "https://example.test/api/v1/endpoint/ingest", "--device-id", "11111111-2222-3333-4444-555555555555", "--json"],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(enr.returncode, 0, enr.stderr)
+            self.assertNotIn(secret, enr.stdout)
+            enr_json = json.loads(enr.stdout)
+            self.assertTrue(enr_json["enrolled"])
+            self.assertEqual(enr_json["device_id"], "11111111-2222-3333-4444-555555555555")
+
+            st = subprocess.run([sys.executable, script, "--state-dir", sd, "status"], capture_output=True, text=True, check=False)
+            self.assertEqual(st.returncode, 0, st.stderr)
+            st_json = json.loads(st.stdout)
+            self.assertNotIn(secret, st.stdout)
+            self.assertFalse(st_json["agent_running"])
+            self.assertEqual(st_json["device_id"], "11111111-2222-3333-4444-555555555555")
+            self.assertTrue(st_json["hostname"])
+
+            doc = subprocess.run([sys.executable, script, "--state-dir", sd, "doctor"], capture_output=True, text=True, check=False)
+            self.assertEqual(doc.returncode, 0, doc.stderr)
+            doc_json = json.loads(doc.stdout)
+            self.assertIn(doc_json["assessment_status"], ("unassessed", "partial", "complete"))
+            self.assertEqual(len(doc_json["checks"]), 8)
+            self.assertTrue(os.path.exists(os.path.join(sd, "doctor_latest.json")))
+
+            snap = subprocess.run([sys.executable, script, "--state-dir", sd, "snapshot"], capture_output=True, text=True, check=False)
+            self.assertEqual(snap.returncode, 0, snap.stderr)
+            snap_json = json.loads(snap.stdout)
+            self.assertIn("listening_ports", snap_json)
+            self.assertIn("connections", snap_json)
+            self.assertIn("processes", snap_json)
+            self.assertIn("scanners", snap_json)
+            self.assertTrue(os.path.exists(os.path.join(sd, "snapshot_latest.json")))
 
 
 if __name__ == "__main__":
