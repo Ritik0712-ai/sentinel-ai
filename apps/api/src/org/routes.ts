@@ -29,6 +29,12 @@ import { registerWebhookChannelRoutes } from "../operations/webhooks.js";
 import { registerCopilotToolRoutes } from "../intelligence/copilot-tools.js";
 import { registerActorSearchComplianceRoutes } from "../security/actors.js";
 import { registerEndpointRoutes } from "../endpoint/routes.js";
+import { registerSecurityDoctorRoutes } from "../security/doctor.js";
+import { registerSupplyChainRoutes } from "../security/supply-chain.js";
+import { registerCspmRoutes } from "../security/cspm.js";
+import { registerContainerSecurityRoutes } from "../security/containers.js";
+import { registerAdvancedDefensiveRoutes } from "../security/advanced-defensive.js";
+import { registerFleetRoutes } from "../endpoint/fleet.js";
 
 export interface Ctx {
   pool: pg.Pool;
@@ -414,4 +420,10 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   registerCopilotToolRoutes(app, c, scoped);
   registerActorSearchComplianceRoutes(app, c, scoped);
   registerEndpointRoutes(app, c, scoped);
+  registerSecurityDoctorRoutes(app, c, scoped);
+  registerSupplyChainRoutes(app, c, scoped);
+  registerCspmRoutes(app, c, scoped);
+  registerContainerSecurityRoutes(app, c, scoped);
+  registerAdvancedDefensiveRoutes(app, c, scoped);
+  registerFleetRoutes(app, c, scoped);
 }

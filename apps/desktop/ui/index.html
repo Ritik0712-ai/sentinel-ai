@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sentinel AI — Desktop Security Companion</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="shield" aria-hidden="true">S</span>
+        <div>
+          <h1>Sentinel AI Desktop</h1>
+          <p>Local-first security companion &amp; allowlisted agent bridge (v3.4.0)</p>
+        </div>
+      </div>
+      <div class="pill" id="mode-pill">Mode B: Local</div>
+    </header>
+
+    <main class="grid">
+      <section class="card">
+        <h2>1. Operating Mode &amp; Telemetry Disclosure</h2>
+        <div class="mode-row">
+          <button type="button" id="btn-mode-local" class="mode active">
+            <strong>Mode B: Local (Loopback Default)</strong>
+            <span>Connects to http://127.0.0.1:4000. Requires local PostgreSQL &amp; Ollama (not bundled). Telemetry &amp; AI stay on this machine.</span>
+          </button>
+          <button type="button" id="btn-mode-hosted" class="mode">
+            <strong>Mode A: Hosted HTTPS Beta</strong>
+            <span>Connects to Sentinel HTTPS backend (no local Docker/Ollama). Transmits metadata-only device posture, ports, and finding summaries. Hosted beta limit: 10 accounts, no autonomous host actions.</span>
+          </button>
+        </div>
+        <label class="consent">
+          <input type="checkbox" id="telemetry-consent" checked />
+          <span>I understand what metadata this operating mode collects and authorize only my own device.</span>
+        </label>
+        <div class="actions">
+          <button type="button" id="btn-save-mode">Save Mode</button>
+          <button type="button" class="sec" id="btn-open-dashboard">Open Full Dashboard</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. Monitoring Controls &amp; Agent Health</h2>
+        <p class="sub">All controls invoke the allowlisted Python agent bridge (no shell execution exposed to this UI).</p>
+        <div class="actions">
+          <button type="button" id="btn-status">Check Status</button>
+          <button type="button" class="sec" id="btn-once">Collect Once</button>
+          <button type="button" class="sec" id="btn-doctor">Run Local Doctor Summary</button>
+          <button type="button" class="sec" id="btn-pause">Pause Agent</button>
+          <button type="button" class="sec" id="btn-resume">Resume Agent</button>
+        </div>
+        <pre id="bridge-output" aria-live="polite">Ready. Click "Check Status" to query the local agent.</pre>
+      </section>
+
+      <section class="card">
+        <h2>3. Secure Device Credential (OS Keychain)</h2>
+        <p class="sub">Paste a scoped <code>snt_dev_*</code> token to store it in your operating system keyring (macOS Keychain / Windows Credential Manager / Secret Service).</p>
+        <div class="row">
+          <input type="password" id="token-input" placeholder="snt_dev_..." autocomplete="off" />
+          <button type="button" id="btn-store-token">Store in Keychain</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>4. Lifecycle &amp; Signing Status</h2>
+        <ul class="notes">
+          <li><strong>Install / Start / Stop / Restart / Update / Uninstall / Backup:</strong> managed via <code>agents/sentinel-agent/sentinel_agent.py</code> and <code>scripts/sentinel-local.sh</code>.</li>
+          <li><strong>Native packaging targets:</strong> macOS DMG, Windows MSI, Linux DEB &amp; AppImage configured in <code>tauri.conf.json</code>.</li>
+          <li><strong>Public distribution status (B15):</strong> Rust/Cargo toolchain is optional and Apple Developer signing ($99/yr) is blocked under strict ₹0 budget. Never disable Gatekeeper/SmartScreen.</li>
+        </ul>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>

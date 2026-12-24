@@ -133,7 +133,10 @@ describe("M2 integrations, scoped credentials, SDK, durable ingest & worker", ()
     expect(ok.accepted).toBe(1);
 
     expect((await owner.req("POST", `/api/v1/organisations/${orgId}/credentials/${rot.json.id}/revoke`, {})).status).toBe(204);
-    await expect(sdkFor(newKey).heartbeat()).rejects.toMatchObject({ status: 401 });
+    // B17 regression: immediate repeated post-revoke checks must never race an uncommitted 204
+    for (let i = 0; i < 5; i++) {
+      await expect(sdkFor(newKey).heartbeat()).rejects.toMatchObject({ status: 401 });
+    }
   });
 
   it("worker recovers expired-lease job after simulated crash", async () => {

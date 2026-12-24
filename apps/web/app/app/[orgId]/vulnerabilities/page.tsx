@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Bug, CheckCircle2, Clock, ShieldAlert } from "lucide-react";
 import { AppShell } from "../../../../components/AppShell";
+import { SupplyChainPanel } from "../../../../components/SupplyChainPanel";
 import { api } from "../../../../lib/api";
 import {
   CodeBlock,
@@ -298,6 +299,7 @@ export default function VulnerabilitiesPage() {
           </table>
         )}
       </div>
+      <SupplyChainPanel orgId={orgId} repos={repos} onChanged={() => void load()} />
     </AppShell>
   );
 }

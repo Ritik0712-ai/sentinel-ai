@@ -39,7 +39,28 @@ def collect_host_info() -> dict[str, Any]:
         "architecture": platform.machine(),
         "hardware_model": platform.machine(),
         "running_as_root": os.geteuid() == 0,
+        "platform_verified": False,
     }
+
+
+def collect_active_connections(limit: int = 80) -> tuple[list[dict[str, Any]], list[str]]:
+    conns: list[dict[str, Any]] = []
+    blind_spots = ["Linux active connection collector is unit-tested only; unverified on native Ubuntu host (B13)."]
+    rc, out = _run(["ss", "-tunpH", "state", "established"])
+    if rc != 0:
+        blind_spots.append("ss utility unavailable or restricted.")
+        return conns, blind_spots
+    for line in out.splitlines()[:limit]:
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        conns.append({
+            "protocol": "udp" if parts[0].startswith("udp") else "tcp",
+            "local_address": parts[3],
+            "remote_address": parts[4],
+            "state": "ESTABLISHED",
+        })
+    return conns, blind_spots
 
 
 def collect_listening_ports() -> tuple[list[dict[str, Any]], list[str]]:

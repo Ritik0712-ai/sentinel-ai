@@ -355,21 +355,29 @@ export function registerVulnerabilityRoutes(app: FastifyInstance, c: Ctx, scoped
   app.route({ method: "GET", url: `${O}/:orgId/vulnerabilities/ci-workflow`, config: { access: "application.read" }, handler: async (req) =>
     scoped(c, req, "application.read", async (_cl, p) => {
       const apiBase = c.baseUrl.replace(/\/+$/, "");
-      const yaml = `name: Sentinel AI Security Scan (Zero-Cost)
+      const yaml = `name: Sentinel AI Security Scan (Zero-Cost, SHA-Pinned)
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   schedule:
     - cron: '0 4 * * 1'
+
+# Least privilege: untrusted PRs never receive write access or repository secrets.
+permissions:
+  contents: read
 
 jobs:
   sentinel-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@60edb5dd545a775178f5252478337815ee99e4b3 # v4.0.2
+        with:
+          node-version: 22
       - name: Run OSV-Scanner (Free Open Source)
         continue-on-error: true
         run: |
@@ -379,12 +387,11 @@ jobs:
       - name: Run Gitleaks (Secret-Redacted Metadata Only)
         continue-on-error: true
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --report-format=json --report-path=/repo/gitleaks.json --no-git || true
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 detect --source=/repo --report-format=json --report-path=/repo/gitleaks.json --no-git || true
       - name: Build Secret-Redacted Sentinel Payload
         run: |
           node scripts/scan-repo.mjs --dir . --osv osv.json --gitleaks gitleaks.json --out sentinel-findings.json
-      - name: Upload Sanitised Findings to Sentinel AI
-        if: \${{ secrets.SENTINEL_REPO_ID != '' }}
+      - name: Upload Sanitised Findings Summary
         run: |
           echo "Review sentinel-findings.json or ingest via ${apiBase}/app/${p.orgId}/vulnerabilities"
 `;

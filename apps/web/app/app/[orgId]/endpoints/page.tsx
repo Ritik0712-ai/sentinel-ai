@@ -12,6 +12,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { AppShell } from "../../../../components/AppShell";
+import { FleetPanel } from "../../../../components/FleetPanel";
 import { api } from "../../../../lib/api";
 import {
   CodeBlock,
@@ -661,6 +662,7 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
           )}
         </div>
       )}
+      <FleetPanel orgId={orgId} />
     </AppShell>
   );
 }

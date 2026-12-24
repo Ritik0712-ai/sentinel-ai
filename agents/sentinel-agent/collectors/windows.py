@@ -75,6 +75,28 @@ def collect_process_snapshot(limit: int = 80) -> tuple[list[dict[str, Any]], lis
     return procs[:limit], blind_spots
 
 
+def collect_active_connections(limit: int = 80) -> tuple[list[dict[str, Any]], list[str]]:
+    conns: list[dict[str, Any]] = []
+    blind_spots = ["Windows active connection collector is unverified on live Windows hardware (B13)."]
+    if psutil is None:
+        blind_spots.append("psutil is required on Windows for active connection telemetry.")
+        return conns, blind_spots
+    try:
+        for c in psutil.net_connections(kind="inet"):
+            if c.status == "ESTABLISHED" and c.laddr and c.raddr:
+                conns.append({
+                    "protocol": "tcp",
+                    "local_address": f"{c.laddr.ip}:{c.laddr.port}",
+                    "remote_address": f"{c.raddr.ip}:{c.raddr.port}",
+                    "state": "ESTABLISHED",
+                })
+                if len(conns) >= limit:
+                    break
+    except Exception:
+        blind_spots.append("Elevated permissions may be required to enumerate connections on Windows.")
+    return conns, blind_spots
+
+
 def collect_security_config() -> tuple[list[dict[str, Any]], list[str]]:
     return [], ["Windows Defender / BitLocker checks require live Windows verification."]
 
