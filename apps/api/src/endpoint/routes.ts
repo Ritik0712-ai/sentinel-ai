@@ -201,40 +201,42 @@ export function registerEndpointRoutes(app: FastifyInstance, c: Ctx, scoped: Sco
     method: "POST",
     url: `${O}/:orgId/endpoint/devices/:deviceId/credentials`,
     config: { access: "credential.manage" },
-    handler: async (req, reply) =>
-      scoped(c, req, "credential.manage", async (cl, p) => {
+    handler: async (req, reply) => {
+      const cred = await scoped(c, req, "credential.manage", async (cl, p) => {
         const deviceId = uuid.safeParse((req.params as { deviceId: string }).deviceId);
         const b = z.object({ expires_in_days: z.number().int().min(1).max(365).optional() }).strict().safeParse(req.body ?? {});
         if (!deviceId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid credential request");
-        const cred = await svc.mintDeviceCredential(cl, {
+        return svc.mintDeviceCredential(cl, {
           orgId: p.orgId,
           userId: p.userId,
           deviceId: deviceId.data,
           expiresInDays: b.data.expires_in_days,
           requestId: req.id,
         });
-        return reply.code(201).send(cred);
-      }),
+      });
+      return reply.code(201).send(cred);
+    },
   });
 
   app.route({
     method: "POST",
     url: `${O}/:orgId/endpoint/devices/:deviceId/credentials/rotate`,
     config: { access: "credential.manage" },
-    handler: async (req, reply) =>
-      scoped(c, req, "credential.manage", async (cl, p) => {
+    handler: async (req, reply) => {
+      const cred = await scoped(c, req, "credential.manage", async (cl, p) => {
         const deviceId = uuid.safeParse((req.params as { deviceId: string }).deviceId);
         const b = z.object({ expires_in_days: z.number().int().min(1).max(365).optional() }).strict().safeParse(req.body ?? {});
         if (!deviceId.success || !b.success) throw new AppError(400, "invalid_body", "Invalid credential rotation request");
-        const cred = await svc.rotateDeviceCredential(cl, {
+        return svc.rotateDeviceCredential(cl, {
           orgId: p.orgId,
           userId: p.userId,
           deviceId: deviceId.data,
           expiresInDays: b.data.expires_in_days,
           requestId: req.id,
         });
-        return reply.code(201).send(cred);
-      }),
+      });
+      return reply.code(201).send(cred);
+    },
   });
 
   app.route({

@@ -16,14 +16,14 @@ Status values: TODO, IN_PROGRESS, IMPLEMENTED, VERIFIED, BLOCKED, DEFERRED. VERI
 | M9 | Customer validation and commercial release gates | BLOCKED (B05, B06) |
 | 3.1 | Premium Product Experience: design system (`9e1e662`), `AppShell` hydration, 4-path Guided Onboarding & live checklist (`839b978`, live on Vercel) | VERIFIED (live Vercel HTTP 200; build/typecheck/unit 164/164, PG17 21/21 59/59, browser E2E 9/9, visual QA) |
 | 3.2 | Persistent Endpoint Monitoring (`feat/sentinel-3.2-persistent-agent`: v3.2.0 agent, opt-in launchd/systemd/Windows user service, rotation API, notifications/quiet hours/dedup/ack/summaries, M2 benchmark) | VERIFIED (Python 9/9, M2 benchmark pass, build/typecheck/unit 164/164, PG17 21/21 59/59, browser E2E 9/9; real login-startup activation left opt-in) |
-| 3.3 | Sentinel Security Doctor (deterministic scored checks, guided remediation centre, rescanning) | TODO |
-| 3.4 | Native Desktop Application (Tauri + allowlisted agent bridge, Hosted/Local modes, tray/menu bar) | TODO (B15: `rustc`/`cargo` & signing) |
-| 3.5 | GitHub & Software Supply Chain Security (scoped GitHub integration, lockfile SBOM, scan diffs, reviewed remediation PRs) | TODO |
-| 3.6 | Cross-Platform Compatibility (real Ubuntu Linux & Windows 11 verification + capability matrix) | TODO (B13) |
-| 3.7 | Product Hardening & Release (incl. B17 `revoke` commit-before-204 fix, threat model, checksums, SECURITY/PRIVACY docs) | TODO |
-| 4.0 | Cloud Security Posture Management (AWS read-only first, then Azure) | TODO (requires explicit cloud auth) |
-| 4.1 | Container Security (optional Trivy image/config scanner, no raw Docker socket) | TODO (B16) |
-| 4.2 | Advanced Endpoint & Network Security (optional osquery, native auth events, YARA/ClamAV/Suricata imports) | TODO (B16) |
-| 4.3 | Multi-Device Fleet Management (groups, policies, org-wide unified posture) | TODO |
+| 3.3 | Sentinel Security Doctor (deterministic scored checks, guided remediation centre, rescanning) | VERIFIED (local branch `feat/sentinel-3.3-to-4.3` @ `2124284`) |
+| 3.4 | Native Desktop Application (Tauri + allowlisted agent bridge, Hosted/Local modes, tray/menu bar) | IMPLEMENTED (scaffold + security validation PASS @ `d60324e`; native binary build/signing blocked by B15) |
+| 3.5 | GitHub & Software Supply Chain Security (scoped GitHub integration, lockfile SBOM, scan diffs, reviewed remediation PRs) | VERIFIED (local branch `feat/sentinel-3.3-to-4.3` @ `569cc69`) |
+| 3.6 | Cross-Platform Compatibility (real Ubuntu Linux & Windows 11 verification + capability matrix) | IMPLEMENTED (matrix + unit tests PASS @ `1f7f895`; native Ubuntu/Windows host tests blocked by B13) |
+| 3.7 | Product Hardening & Release (incl. B17 `revoke` commit-before-204 fix, threat model, checksums, SECURITY/PRIVACY docs) | VERIFIED (local branch `feat/sentinel-3.3-to-4.3` @ `6c5c2b7`) |
+| 4.0 | Cloud Security Posture Management (AWS read-only first, then Azure) | VERIFIED (local evaluator + dry-run CLI + UI @ `9cbb239`; live cloud scan requires user `--confirm-readonly`) |
+| 4.1 | Container Security (optional Trivy image/config scanner, no raw Docker socket) | VERIFIED (local config evaluator + env-stripping CLI + UI @ `c31da54`; Trivy optional per B16) |
+| 4.2 | Advanced Endpoint & Network Security (optional osquery, native auth events, YARA/ClamAV/Suricata imports) | VERIFIED (normalized ingestion + correlation + probes @ `80a89f6`; optional binaries per B16) |
+| 4.3 | Multi-Device Fleet Management (groups, policies, org-wide unified posture) | VERIFIED (local branch `feat/sentinel-3.3-to-4.3` @ `7e01289`) |
 
 Expand only the active milestone into small tasks with requirement IDs, affected files and checks. See docs/IMPLEMENTATION_PLAN.md. Do not count tests or commits as features.
