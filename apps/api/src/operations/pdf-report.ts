@@ -1,25 +1,34 @@
-import PDFDocument from "pdfkit";
-import { buffer } from "node:stream/consumers";
+import { PdfCanvas } from "./pdf/design-system.js";
+
+export { buildPdfFilename } from "./pdf/types.js";
+export type {
+  IncidentPdfReportData,
+  ReportMetadata,
+  SecurityAssessmentReportData,
+} from "./pdf/types.js";
+export { renderIncidentReportPdf, renderSecurityAssessmentPdf } from "./pdf/renderers.js";
+export { buildAssessmentReportData, buildIncidentReportDataFromPayload } from "./pdf/data-builder.js";
 
 type ReportSection = { heading: string; lines: string[] };
 
+/** Backward-compatible upgraded generic report renderer backed by the Sentinel AI PDF design system. */
 export async function reportPdf(title: string, sections: ReportSection[]): Promise<Buffer> {
-  const doc = new PDFDocument({ size: "A4", autoFirstPage: false, margins: { top: 54, right: 52, bottom: 54, left: 52 }, info: { Title: title } });
-  const result = buffer(doc);
-  doc.on("pageAdded", () => {
-    doc.save().rect(0, 0, doc.page.width, doc.page.height).fill("#FFFFFF").restore();
+  const c = new PdfCanvas({
+    reportId: "rpt-generic",
+    title,
+    assessmentType: "Security Report",
+    organisationName: "Sentinel AI",
+    scopeLabel: "Exported Summary",
+    generatedAt: new Date().toISOString(),
+    timezone: "UTC",
+    classification: "CONFIDENTIAL",
   });
-  doc.addPage();
-  doc.font("Helvetica-Bold").fontSize(11).fillColor("#146966").text("SENTINEL AI");
-  doc.moveDown(0.6).fontSize(24).fillColor("#12282B").text(title);
-  doc.moveDown(0.6);
-  for (const section of sections) {
-    if (doc.y > 700) doc.addPage();
-    doc.font("Helvetica-Bold").fontSize(13).fillColor("#146966").text(section.heading);
-    doc.moveDown(0.25).font("Helvetica").fontSize(10).fillColor("#12282B");
-    for (const line of section.lines) doc.text(line, { lineGap: 3 });
-    doc.moveDown(0.8);
-  }
-  doc.end();
-  return result;
+  c.drawHeaderBanner();
+  sections.forEach((section, idx) => {
+    c.drawSectionHeading(String(idx + 1).padStart(2, "0"), section.heading, undefined, 48);
+    if (section.lines.length > 0) {
+      c.drawCallout("neutral", section.heading, section.lines);
+    }
+  });
+  return c.finalize();
 }
