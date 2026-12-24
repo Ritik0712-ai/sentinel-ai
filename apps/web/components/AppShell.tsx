@@ -8,6 +8,7 @@ import {
   BookOpen,
   Bug,
   ClipboardCheck,
+  Cloud,
   FileBarChart2,
   FileLock2,
   Gavel,
@@ -180,6 +181,7 @@ export function AppShell({
         { href: `${base}/web-security`, label: "Web Security & Assets", icon: <Globe size={15} /> },
         { href: `${base}/dlp`, label: "Data Protection (DLP)", icon: <FileLock2 size={15} /> },
         { href: `${base}/threat-intel`, label: "Threat Intelligence", icon: <ShieldAlert size={15} /> },
+        { href: `${base}/cloud`, label: "Cloud Security", icon: <Cloud size={15} /> },
       ],
     },
     {

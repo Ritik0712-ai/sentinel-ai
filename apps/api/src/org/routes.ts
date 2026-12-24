@@ -31,6 +31,7 @@ import { registerActorSearchComplianceRoutes } from "../security/actors.js";
 import { registerEndpointRoutes } from "../endpoint/routes.js";
 import { registerSecurityDoctorRoutes } from "../security/doctor.js";
 import { registerSupplyChainRoutes } from "../security/supply-chain.js";
+import { registerCspmRoutes } from "../security/cspm.js";
 
 export interface Ctx {
   pool: pg.Pool;
@@ -418,4 +419,5 @@ export function registerOrgRoutes(app: FastifyInstance, c: Ctx) {
   registerEndpointRoutes(app, c, scoped);
   registerSecurityDoctorRoutes(app, c, scoped);
   registerSupplyChainRoutes(app, c, scoped);
+  registerCspmRoutes(app, c, scoped);
 }
