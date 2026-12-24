@@ -3,7 +3,8 @@ import type pg from "pg";
 import { AiUnavailableError, selectProvider, type AiProvider, type EvidenceBundle, type StructuredReport } from "./provider.js";
 import { hybridSearch } from "./rag.js";
 
-const UNSAFE_OUTPUT_RE = /<script\b|javascript:|drop\s+table|rm\s+-rf|\bignore\s+all\s+previous\s+instructions\b/i;
+const UNSAFE_OUTPUT_RE =
+  /<script\b|<img\b|<svg\b|<iframe\b|<object\b|<embed\b|\bon(?:error|load|click|mouseover|focus)\s*=|javascript:|vbscript:|data:text\/html|drop\s+table|rm\s+-rf|\bignore\s+all\s+previous\s+instructions\b/i;
 
 /**
  * Validates citations, factual grounding against cited records, prompt-injection/executable payloads,

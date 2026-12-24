@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — v4.3.1 Security Hardening Patch (branch `security/v4.3.1-audit-hardening`)
+Prepared from the final cybersecurity regression and privacy audit (`docs/security-audit/`) without altering published release `v4.3.0`.
+
+### Security Hardening
+- **SEC-01 (`apps/web/next.config.mjs`):** Added `Content-Security-Policy`, `Permissions-Policy`, and explicit `Strict-Transport-Security` headers.
+- **SEC-02 (`apps/api/src/app.ts`):** Added global Fastify `onSend` hook enforcing `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and default `Cache-Control: no-store, no-cache, must-revalidate, private` + `Pragma: no-cache` on `/api/v1/*` and `/api/auth/*`.
+- **SEC-03 (`apps/web/components/ui/Primitives.tsx`):** Added `sanitizeHref(raw, external)` to `ActionLink` blocking `javascript:`, `data:`, `vbscript:`, protocol-relative `//`, and backslash redirects.
+- **SEC-04 (`.github/workflows/ci.yml`):** Added explicit top-level `permissions: { contents: read }`.
+- **SEC-05 (`packages/ai/src/investigator.ts`):** Expanded `UNSAFE_OUTPUT_RE` to reject `<img`, `<svg`, `<iframe`, `<object`, `<embed`, inline `on*=`, `vbscript:`, and `data:text/html` payloads.
+
+### Tests & Documentation
+- Added `apps/api/src/security-audit-regression.int.test.ts` (3-workspace Alpha/Beta/Gamma isolation, `80/80` `FORCE RLS`, runtime DB roles, injection/SSRF/mass-assignment/413, AI prompt injection & XSS validation).
+- Tightened strict-mode `rejected` badge selector in `scripts/browser-e2e.mjs`.
+- Added complete audit deliverable suite under `docs/security-audit/` (6 Markdown documents + pure-vector PDF executive summary).
+
 ## 4.3.0 — Final Release & Maintenance Mode (2026-12-24)
 Sentinel AI transitions to **maintenance mode** (security fixes, dependency updates, and bug fixes only; major feature development frozen).
 

@@ -128,6 +128,27 @@ export function StatusBadge({ status, label }: { status?: string | null; label?:
   );
 }
 
+function sanitizeHref(raw: string, external: boolean): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (external) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.toString();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  // Internal routes must be relative single-slash paths (blocks javascript:, data:, vbscript:, and protocol-relative // redirects).
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.includes("\\")) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function ActionLink({
   href,
   children,
@@ -139,10 +160,14 @@ export function ActionLink({
   external?: boolean;
   className?: string;
 }) {
+  const safe = sanitizeHref(href, external);
+  if (!safe) {
+    return <span className={`action-link muted ${className}`}>{children}</span>;
+  }
   if (external) {
     return (
       <a
-        href={href}
+        href={safe}
         target="_blank"
         rel="noopener noreferrer"
         className={`action-link ext-link ${className}`}
@@ -153,7 +178,7 @@ export function ActionLink({
     );
   }
   return (
-    <Link href={href} className={`action-link ${className}`}>
+    <Link href={safe} className={`action-link ${className}`}>
       <span>{children}</span>
       <ArrowRight size={13} aria-hidden="true" />
     </Link>
