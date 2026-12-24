@@ -1,0 +1,31 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b1018;
+  --card: #121a26;
+  --bd: #243247;
+  --fg: #e7eef7;
+  --mut: #94a3b8;
+  --accent: #14b8a6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); padding: 20px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+.brand { display: flex; gap: 12px; align-items: center; }
+.shield { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: #0f766e; font-weight: 700; }
+h1 { margin: 0; font-size: 18px; }
+h2 { margin: 0 0 10px; font-size: 15px; }
+p { margin: 2px 0 0; font-size: 12.5px; color: var(--mut); }
+.pill { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--bd); border-radius: 12px; padding: 16px; }
+.mode-row { display: grid; gap: 10px; margin-bottom: 10px; }
+.mode { text-align: left; background: #0e1622; border: 1px solid var(--bd); color: var(--fg); border-radius: 10px; padding: 12px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.mode span { font-size: 12px; color: var(--mut); line-height: 1.4; }
+.mode.active { border-color: var(--accent); background: rgba(20,184,166,0.08); }
+.consent { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--mut); margin: 10px 0 12px; }
+.actions, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+button { background: var(--accent); color: #042f2e; border: none; border-radius: 8px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+button.sec { background: #1e293b; color: var(--fg); border: 1px solid var(--bd); }
+input[type="password"] { flex: 1; min-width: 200px; background: #0e1622; color: var(--fg); border: 1px solid var(--bd); border-radius: 8px; padding: 8px 10px; }
+pre { margin: 12px 0 0; padding: 12px; background: #080c12; border: 1px solid var(--bd); border-radius: 8px; font-size: 12px; overflow: auto; max-height: 220px; white-space: pre-wrap; }
+.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--mut); line-height: 1.55; }

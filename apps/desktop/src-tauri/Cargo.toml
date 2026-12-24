@@ -1,0 +1,24 @@
+[package]
+name = "sentinel-desktop"
+version = "3.4.0"
+description = "Sentinel AI local-first cybersecurity desktop companion (allowlisted Python agent bridge)"
+license = "Apache-2.0"
+edition = "2021"
+
+[lib]
+name = "sentinel_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+keyring = "3"
+url = "2"
+
+# Security invariant: tauri-plugin-shell is intentionally EXCLUDED so the webview
+# can never invoke arbitrary OS commands. All agent actions pass through the
+# allowlisted Rust IPC handlers in src/lib.rs.
