@@ -39,6 +39,61 @@ It unifies **6 core security domains** across applications, endpoints, websites,
 
 ---
 
+## Download and run the desktop app (macOS)
+
+**Free source build — no Apple Developer membership, App Store purchase, or paid license required.** The Desktop Companion v3.4.0 has been verified on Apple Silicon M2. The app's configured minimum macOS version is 12.0; other macOS versions and Intel hardware have not been independently verified. A public signed/notarized installer is not currently available: download the source and build a local `.app` instead.
+
+### 1. Install the free prerequisites (one time)
+
+- [Node.js](https://nodejs.org/) 22 or newer and [pnpm](https://pnpm.io/installation) (the repository pins `pnpm@12.25.1`).
+- [Python 3](https://www.python.org/downloads/) 3.10 or newer (required to run the bundled agent scripts).
+- [Rust](https://rustup.rs/) stable, including Cargo.
+- macOS Xcode Command Line Tools (includes Git). If not already installed, open Terminal and run:
+
+```bash
+xcode-select --install
+```
+
+After installing the tools, reopen Terminal and check `git --version`, `node --version`, `pnpm --version`, `python3 --version`, `rustc --version`, and `cargo --version`.
+
+### 2. Download the source and build
+
+Use GitHub **Code → Download ZIP** ([download source ZIP](https://github.com/Ritik0712-ai/sentinel-ai/archive/refs/heads/main.zip)) and extract it, or clone with Git (recommended for future updates):
+
+```bash
+git clone https://github.com/Ritik0712-ai/sentinel-ai.git
+cd sentinel-ai
+```
+
+If you downloaded the ZIP, use `cd` to enter the extracted `sentinel-ai-main` folder instead. From the repository root:
+
+```bash
+cd apps/desktop
+pnpm dlx @tauri-apps/cli@2 build --bundles app
+open "src-tauri/target/release/bundle/macos/Sentinel AI.app"
+```
+
+The build automatically bundles the Python agent resources. The first build needs internet access, disk space, and may take several minutes. With the default Cargo target directory, the app is at `apps/desktop/src-tauri/target/release/bundle/macos/Sentinel AI.app` relative to the repository root. If you set `CARGO_TARGET_DIR`, look under that directory instead. After a successful launch, you can drag your locally built `Sentinel AI.app` into Applications in Finder and reopen it normally.
+
+### 3. Connect and start monitoring
+
+| Operating mode | Choose this if… | Setup |
+|---|---|---|
+| **Hosted HTTPS Beta** | You want to use the desktop app with the existing hosted dashboard. | Sign in at [Sentinel AI](https://sentinel-ai-beta-wheat.vercel.app). Hosted registration is restricted and capped at 10 accounts; an approved account and internet access are required. No local Docker or Ollama is needed. The free backend can sleep. |
+| **Local Loopback** | You want your own independent stack and local telemetry/AI. | From the repository root, install the dependencies in the [local setup guide](docs/LOCAL_INSTALLATION.md), then run `./scripts/install-local.sh` and `./scripts/sentinel-local.sh start`. Open `http://127.0.0.1:3000` to create your local account/workspace. The local API is `http://127.0.0.1:4000`; configure Ollama for local AI. No hosted-beta account is required. |
+
+Complete the desktop app's guided onboarding:
+
+1. Choose Hosted or Local mode and review the telemetry disclosure. Only enroll a device you own or are authorized to monitor.
+2. Run the backend connection check. In Hosted mode, allow time for the free API to wake up if idle.
+3. In the matching web dashboard, open your workspace → **Endpoints & Devices**, enroll your device, and generate the scoped `snt_dev_*` credential.
+4. Enter the Device ID and token in the desktop wizard. The app stores the token in the OS Keychain. Keep it private.
+5. Confirm telemetry delivery, select **Start Monitoring**, then run **Security Doctor**. Review findings and remediation guidance in the desktop app and verify your device appears in the dashboard.
+
+> **Security and platform status:** This is a locally built development app, not a publicly signed or notarized installer. Keep Gatekeeper, SIP, and other OS security protections enabled. If your Mac blocks the build, stop and use the documented local web/agent route instead. Native Intel macOS, Windows, and Linux remain unverified; see [platform support](docs/PLATFORM_SUPPORT.md). Sentinel AI is a non-root periodic monitoring tool, not a replacement for antivirus or kernel-level endpoint protection.
+
+---
+
 ## Visual Showcase
 
 ### Public Product Experience (Dark & Light Themes)
@@ -187,27 +242,14 @@ flowchart TB
 
 ## Sentinel Desktop Companion (v3.4.0) & Native Endpoint Agent
 
-The native **Tauri v2** desktop companion under `apps/desktop/` is built for practical, zero-Terminal-command macOS endpoint protection:
+The native **Tauri v2** desktop companion under `apps/desktop/` provides guided macOS endpoint monitoring with no Terminal commands required after installation:
 
 - **Self-contained agent bundle:** Packages all 10 runtime Python files from `agents/sentinel-agent/` inside `Sentinel AI.app/Contents/Resources/sentinel-agent/` (`scripts/sync-agent-resources.mjs`), auto-detects Python 3, injects safe macOS `PATH` entries (`/opt/homebrew/bin`, `~/.local/bin`), and runs from any working directory.
 - **5-Step Guided Onboarding Wizard:** Welcome & runtime preflight → Hosted/Local mode & privacy consent → Backend/Dashboard URLs with real `/healthz` test → Browser button to **Endpoints & Devices** + Device ID & `snt_dev_*` input → Live verified telemetry delivery & Start Monitoring.
 - **Strict Security & Isolation:** Zero `tauri-plugin-shell`, strict CSP, allowlisted subcommands only, tokens passed exclusively via `SENTINEL_ENROLL_TOKEN` (never CLI argv), separate **Hosted** vs **Local** state dirs (`~/.sentinel-desktop/state/{hosted,local}`) and OS Keychain accounts (`device-ingest-token-{hosted,local}`) with automatic restart recovery.
 - **7-Section UI:** Security Overview, Security Doctor, Network Activity, Processes, Vulnerabilities, Monitoring (4×2 lifecycle controls with confirmation modal & live PID-backed status), and Settings (collapsed-by-default raw JSON Developer Diagnostics).
 
-```bash
-# Launch the built unsigned local Apple Silicon app (works from any directory)
-open "/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target/release/bundle/macos/Sentinel AI.app"
-
-# Rebuild from source (uses SSD caches to protect internal disk space)
-export RUSTUP_HOME="/Volumes/RitikSSD 1/DeveloperCaches/rustup"
-export CARGO_HOME="/Volumes/RitikSSD 1/DeveloperCaches/cargo"
-export CARGO_TARGET_DIR="/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target"
-export PATH="/opt/homebrew/opt/rustup/bin:$CARGO_HOME/bin:$PATH"
-cd apps/desktop && pnpm dlx @tauri-apps/cli@2 build --bundles app
-```
-
-- **Local artifacts:** `Sentinel AI.app` (`13M`) and `Sentinel AI_3.4.0_aarch64.dmg` (`4.2M`).
-- **Signing status (`B15`):** Unsigned local dev build — Apple Developer Program signing/notarization ($99/yr) is blocked under strict `₹0` spend. Never disable Gatekeeper or SmartScreen globally. See [docs/DESKTOP_APP.md](docs/DESKTOP_APP.md).
+**Get the desktop app:** follow the [free macOS download and build guide](#download-and-run-the-desktop-app-macos). No Apple Developer membership is needed to build the app for your own Mac. See [Desktop documentation](docs/DESKTOP_APP.md) for build details and [platform support](docs/PLATFORM_SUPPORT.md) for other operating systems.
 
 ---
 
