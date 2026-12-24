@@ -3,17 +3,17 @@
   "license": "Apache-2.0",
   "version": "4.3.0",
   "release_stage": "maintenance_mode",
-  "generated_at": "2026-12-24T11:22:47.635Z",
+  "generated_at": "2026-12-24T11:39:56.191Z",
   "checksum_algorithm": "sha256",
   "files": {
     "package.json": "e743605a0268d43cec6e808aa7e868c6ad259cc7ee0406193aa790e4d98314dd",
     "LICENSE": "723b73a85efaa8632e50126c165850f2d5cfa5fcca959efc3b519d90b1587659",
     "SECURITY.md": "4574c62825d713eff059b98760fd5715a520fd2f8ca0d751d5e9b8084d78187e",
     "PRIVACY.md": "0df750e4a71a7f0add6e98916e6ef6829b188c196b171a2466dd93521438ae64",
-    "CHANGELOG.md": "6f70fae69d513cd59ffe05f6ce2349dfcef932fa902888470c51bf4885ee1623",
+    "CHANGELOG.md": "30a021edf6e2cde922932c76f2b3ca5d59336557298f2203f83b02d8b9f2eb07",
     "docs/PLATFORM_SUPPORT.md": "229bcd7d7da299a0e216f06976958eb1fbc0212ccf819587d18248c62a43811e",
     "docs/THREAT_MODEL.md": "aec3b220f2345750462746fbd7a3d9de4d39903d59a861a5f68f50d515627079",
-    "docs/DESKTOP_APP.md": "ba707b8119d5add4f509f6b142c74c19c5777a7a15f6a2e612caafd15839f0a2",
+    "docs/DESKTOP_APP.md": "2fc60fcb6645c59d90be9d54dcf1af8d208e2e07f40767f7c41a59ab97b4521e",
     "docs/CAPABILITIES_MATRIX.md": "047d3f3fd7a47116d9f42283fb42bb04162c55fe97c5f5cd59b31b44dc1bce95",
     "packages/database/migrations/0038_workspace_deletion_grants.sql": "86b992ce123ee2b79edcda21364e5ac3d4af2f9d539bfad5b24b9921759268f7",
     "agents/sentinel-agent/sentinel_agent.py": "f49e7e7e2f2c54a84935b3a497dea2bdb1bc179415e568db25b98e09307f1f35",
@@ -22,17 +22,11 @@
     "agents/sentinel-agent/defensive_adapters.py": "985e1e5375939967fa2a7cf3a96b9b87d2dbf79b1a87bb71e89e70666f6caeef",
     "scripts/install-local.sh": "20a435902b4a8ed503dce664d7359a61752c4ae480373feac8f6f40fc072c6fe",
     "scripts/install-local.ps1": "8691fbf27f887a39d49c730589a38a8251aab9c6bc4aa550d3ab16435f70c056",
-    "scripts/soak-test-m2.py": "655098c628e01722753b86575c23a1e42dfc6bee90b9e7d8ae79edad5868260c",
+    "scripts/soak-test-m2.py": "30ff30bcab8b9928006de39a9afd5e669ca1599c463cbab5e3ce05e02e13b050",
     "apps/desktop/src-tauri/tauri.conf.json": "65f7992b29b2742479b03b4a0941393b665f7c76fe6d8cb7bd20e7f4788eb498",
     "apps/desktop/src-tauri/src/lib.rs": "4526a3d2d59f0fa3972ac8ebbb00c862ff03cca2d0f0033351d755b882e5095d"
   },
-  "external_artifacts": {
-    "Sentinel AI_3.4.0_aarch64.dmg": {
-      "sha256": "1358062238ee6b1aeb7be2c5ff02d1ca8fe1c547e4f4d9f66d23fe84edd7821f",
-      "bytes": 4451714,
-      "note": "unsigned_local_dev_artifact_B15"
-    }
-  },
+  "external_artifacts": {},
   "workspace_dependencies": {
     "@sentinel/api": [
       "@sentinel/ai",

@@ -14,10 +14,10 @@ Sentinel AI transitions to **maintenance mode** (security fixes, dependency upda
 - **Optional On-Demand Scanners (Zero Daemons):** Verified `trivy 0.77.0`, `osqueryi 5.24.1`, `yara 4.6.0`, and `ClamAV 1.5.5` strictly on demand (`clamav: none`, no `osquery` LaunchDaemon).
 - **Documentation & README:** Updated `README.md`, `docs/DESKTOP_APP.md`, `docs/CAPABILITIES_MATRIX.md`, `docs/AWS_READONLY_ASSESSMENT.md`, and `docs/releases/v4.3.0/` release artifacts.
 
-### Known Limitations & Maintenance Notes
-- `pnpm audit --prod --audit-level=high` reports **0** production vulnerabilities. Offline `trivy fs` on `pnpm-lock.yaml` reports `4 CRITICAL / 1 HIGH` in dev-only test runner packages (`vitest 2.1.9`, `vite 5.4.21`, `tinypool 1.1.1`) — tracked for maintenance dependency bump.
+### Security Updates & Known Limitations
+- **Resolved all dependency advisories (`vitest 2.1.9 → 4.1.12`):** Post-upgrade `pnpm audit --prod --audit-level=high` reports **0** vulnerabilities, and offline `trivy fs` on `pnpm-lock.yaml` reports **0** vulnerabilities across all severities (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW` — down from `4/1/10/1`).
 - Native Ubuntu Linux & Windows 11 host verification remain pending (`B13`).
-- Public Developer ID signed/notarized macOS installers remain blocked at `₹0` (`B15`).
+- Public Developer ID signed/notarized macOS installers remain blocked at `₹0` (`B15`); local source builds are the primary free distribution method.
 - Commercial production gates (external pen-test, KMS, compliance certifications) remain open under `M9` (`B05`, `B06`).
 
 ## 3.2.0 & PDF Redesign (`main` @ `6f83457`)

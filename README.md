@@ -7,6 +7,7 @@
 ### **Detect. Understand. Respond.**
 **Unified Local-First & Cloud AI-Native Cybersecurity Platform**
 
+[![Release](https://img.shields.io/badge/Release-v4.3.0-0d9488?style=for-the-badge)](https://github.com/Ritik0712-ai/sentinel-ai/releases/tag/v4.3.0)
 [![Live Beta](https://img.shields.io/badge/Live_Beta-sentinel--ai--beta--wheat.vercel.app-0ea5e9?style=for-the-badge)](https://sentinel-ai-beta-wheat.vercel.app)
 [![Stack](https://img.shields.io/badge/Next.js_15_|_Fastify_5_|_PG17_pgvector_|_Tauri_v2-0f172a?style=for-the-badge)](#architecture)
 [![AI](https://img.shields.io/badge/Cloudflare_Workers_AI_|_Local_Ollama-10b981?style=for-the-badge)](#zero-spend-architecture)

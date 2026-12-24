@@ -1,7 +1,7 @@
 # Blockers and open decisions
 | ID | Item | Effect | Resolution / authority |
 |---|---|---|---|
-| B01 | RESOLVED: remote origin set, main pushed (git credential helper works). `gh` keyring token is invalid (gh api/PR ops unavailable) | gh CLI only | Owner may run `gh auth login`; not needed for git push |
+| B01 | RESOLVED: remote origin set, `main` pushed, and `gh` CLI authenticated (`Ritik0712-ai` keyring with `repo`/`workflow` scopes) | None | Verified via `gh auth status` & PR #1 merge |
 | B02 | RESOLVED: Ollama running locally with `qwen2.5:1.5b` and `all-minilm`; full live-AI workflow verified (`scripts/verify-live-ai-workflow.mjs`) | None for local R1 | Verified on 8 GB RAM host |
 | B03 | MITIGATED for restricted non-commercial beta: adaptive dormant embedded worker (0 SQL idle queries), 450 MB Neon storage guard, 120/day AI cap, and 15m Render sleep without keep-alive pings coexist within Render 750 shared hr/mo & Neon 100 CU-hr/mo | Always-on commercial SLA still excluded in free beta | Deploy via `docs/CLOUD_DEPLOYMENT_AND_VOXORA.md` once B11 credentials supplied |
 | B04 | MITIGATED for local (`MAIL_PROVIDER=smtp` verified to real Gmail inbox) & hosted beta (`MAIL_PROVIDER=gmail_api` over HTTPS 443 w/ `gmail.send` OAuth 2.0, 50/day cap) | Live hosted Gmail REST delivery awaits owner OAuth refresh token (B11) | Run `node scripts/gmail-oauth-setup.mjs` per `docs/CLOUD_DEPLOYMENT_AND_VOXORA.md` |

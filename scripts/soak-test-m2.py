@@ -25,8 +25,32 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-DEFAULT_BUNDLED_AGENT = "/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target/release/bundle/macos/Sentinel AI.app/Contents/Resources/sentinel-agent/sentinel_agent.py"
-REPO_AGENT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents", "sentinel-agent", "sentinel_agent.py")
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_BUNDLED_AGENT = os.path.join(
+    REPO_ROOT,
+    "apps",
+    "desktop",
+    "src-tauri",
+    "target",
+    "release",
+    "bundle",
+    "macos",
+    "Sentinel AI.app",
+    "Contents",
+    "Resources",
+    "sentinel-agent",
+    "sentinel_agent.py",
+)
+REPO_AGENT = os.path.join(REPO_ROOT, "agents", "sentinel-agent", "sentinel_agent.py")
+
+
+def _default_agent_path() -> str:
+    env_p = os.environ.get("SENTINEL_BUNDLED_AGENT", "").strip()
+    if env_p and os.path.isfile(env_p):
+        return env_p
+    if os.path.isfile(DEFAULT_BUNDLED_AGENT):
+        return DEFAULT_BUNDLED_AGENT
+    return REPO_AGENT
 
 
 def read_battery() -> dict[str, object]:
@@ -55,7 +79,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Sentinel AI MacBook Monitoring Soak Test")
     ap.add_argument("--duration-minutes", type=float, default=2.0)
     ap.add_argument("--interval", type=int, default=30)
-    ap.add_argument("--agent", default=DEFAULT_BUNDLED_AGENT if os.path.isfile(DEFAULT_BUNDLED_AGENT) else REPO_AGENT)
+    ap.add_argument("--agent", default=_default_agent_path())
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
