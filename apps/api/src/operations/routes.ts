@@ -5,14 +5,24 @@ import { writeAudit } from "../audit.js";
 import { withTenant } from "../db.js";
 import type { SessionUser } from "../auth/plugin.js";
 import { dataTarget, eraseData, exportData } from "./project-data.js";
-import { reportPdf } from "./pdf-report.js";
+import {
+  buildAssessmentReportData,
+  buildIncidentReportDataFromPayload,
+  buildPdfFilename,
+  renderIncidentReportPdf,
+  renderSecurityAssessmentPdf,
+} from "./pdf-report.js";
 import * as sec from "../org/security.js";
 import { dispatchEmailBatch, prepareWorkspaceNotifications } from "../mail/notifications.js";
 import type { Ctx, ScopedFn } from "../org/routes.js";
 
 const uuid = z.string().uuid();
 const reportExpiration = "now() + make_interval(days => coalesce((select report_days from governance.retention_policies where organisation_id=$1),90))";
-const exportRequest = z.object({ project_id: uuid.optional(), format: z.enum(["json", "pdf"]).default("json") }).strict();
+const exportRequest = z.object({
+  project_id: uuid.optional(),
+  format: z.enum(["json", "pdf"]).default("json"),
+  report_type: z.enum(["overview", "endpoint"]).default("overview"),
+}).strict();
 const deletionRequest = z.object({ confirmation: z.string().min(1).max(120), project_id: uuid.optional() }).strict();
 export type RequireUserFn = (c: Ctx, req: FastifyRequest) => Promise<SessionUser>;
 
@@ -68,10 +78,45 @@ export function registerOperationsRoutes(app: FastifyInstance, c: Ctx, scoped: S
     scoped(c, req, "report.export", async (cl, p) => {
       const incId = uuid.safeParse((req.params as { id: string }).id);
       if (!incId.success) throw notFound();
-      const inc = (await cl.query("select id, title, severity, status, created_at from incidents.incidents where organisation_id=$1 and id=$2", [p.orgId, incId.data])).rows[0];
+      const inc = (await cl.query(
+        `select i.id, i.title, i.severity, i.status, i.confidence, i.classification, i.created_at, i.updated_at,
+                a.name as application_name, e.name as environment_name
+           from incidents.incidents i
+           join core.applications a on a.organisation_id=i.organisation_id and a.id=i.application_id
+           join core.environments e on e.organisation_id=i.organisation_id and e.id=i.environment_id
+          where i.organisation_id=$1 and i.id=$2`,
+        [p.orgId, incId.data],
+      )).rows[0];
       if (!inc) throw notFound();
-      const rep = (await cl.query("select summary, observed_facts, suspected_explanation, citations from intelligence.investigation_reports where organisation_id=$1 and incident_id=$2 order by created_at desc limit 1", [p.orgId, incId.data])).rows[0] ?? null;
-      const payload = { incident: inc, investigation_report: rep, generated_at: new Date().toISOString() };
+      const repRes = await cl.query(
+        `select summary, observed_facts, timeline, suspected_explanation, alternatives, unknowns,
+                recommended_actions, citations, validation_status, created_at
+           from intelligence.investigation_reports
+          where organisation_id=$1 and incident_id=$2 order by created_at desc limit 1`,
+        [p.orgId, incId.data],
+      );
+      const alertsRes = await cl.query(
+        `select al.rule_id, al.title, al.severity, al.created_at
+           from incidents.incident_alerts ia
+           join incidents.alerts al on al.organisation_id=ia.organisation_id and al.id=ia.alert_id
+          where ia.organisation_id=$1 and ia.incident_id=$2
+          order by al.created_at asc limit 25`,
+        [p.orgId, incId.data],
+      );
+      const histRes = await cl.query(
+        `select to_status, note, created_at
+           from incidents.incident_status_history
+          where organisation_id=$1 and incident_id=$2
+          order by created_at asc limit 20`,
+        [p.orgId, incId.data],
+      );
+      const payload = {
+        incident: inc,
+        investigation_report: repRes.rows[0] ?? null,
+        alerts: alertsRes.rows,
+        status_history: histRes.rows,
+        generated_at: new Date().toISOString(),
+      };
       const r = (await cl.query(
         `insert into operations.reports (organisation_id,incident_id,kind,status,payload,created_by,expires_at) values ($1,$2,'incident_summary','ready',$3::jsonb,$4,${reportExpiration}) returning id, kind, status, expires_at`,
         [p.orgId, incId.data, JSON.stringify(payload), p.userId])).rows[0];
@@ -122,7 +167,40 @@ export function registerOperationsRoutes(app: FastifyInstance, c: Ctx, scoped: S
   app.route({ method: "POST", url: `${O}/:orgId/data-export/download`, config: { access: "report.export" }, handler: async (req, reply) => {
     const input = exportRequest.safeParse(req.body ?? {});
     if (!input.success) throw new AppError(400, "invalid_body", "Invalid export options");
-    const { project_id: projectId, format } = input.data;
+    const { project_id: projectId, format, report_type: reportType } = input.data;
+    const runtimeContext = {
+      profile: c.env?.APP_ENV ?? "development",
+      hostedBeta: c.env?.APP_ENV === "hosted_beta",
+      aiProvider: c.env?.AI_PROVIDER ?? "ollama",
+      responseExecutionEnabled: c.env?.RESPONSE_EXECUTION_ENABLED ?? true,
+    };
+
+    if (format === "pdf") {
+      // Build authorized snapshot inside DB transaction; render PDF after releasing DB connection.
+      const reportData = await scoped(c, req, "report.export", async (cl, p, u) => {
+        if (p.role !== "owner") throw new AppError(403, "forbidden", "Only workspace owners can export workspace data");
+        await sec.requireStepUp(cl, u.id, u.sessionId);
+        const data = await buildAssessmentReportData(cl, p, {
+          projectId,
+          scopeKind: projectId ? "project" : reportType === "endpoint" ? "endpoint" : "workspace",
+          runtimeContext,
+        });
+        await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "data.export", targetType: projectId ? "application" : "organisation", targetId: projectId ?? p.orgId, result: "success", requestId: req.id, metadata: { format, report_type: reportType } });
+        return data;
+      });
+      const filename = buildPdfFilename(
+        reportData.meta.organisationName,
+        projectId ? reportData.meta.scopeLabel.replace(/^Project:\s*/i, "") : "",
+        reportType === "endpoint" ? "Endpoint-Assessment" : "Security-Assessment",
+        reportData.meta.generatedAt,
+      );
+      reply.header("Cache-Control", "private, no-store");
+      reply.header("X-Content-Type-Options", "nosniff");
+      reply.header("Access-Control-Expose-Headers", "Content-Disposition");
+      reply.header("Content-Disposition", `attachment; filename="${filename}"`);
+      return reply.type("application/pdf").send(await renderSecurityAssessmentPdf(reportData));
+    }
+
     const archive = await scoped(c, req, "report.export", async (cl, p, u) => {
       if (p.role !== "owner") throw new AppError(403, "forbidden", "Only workspace owners can export workspace data");
       await sec.requireStepUp(cl, u.id, u.sessionId);
@@ -133,43 +211,53 @@ export function registerOperationsRoutes(app: FastifyInstance, c: Ctx, scoped: S
     const name = projectId ?? archive.organisation.id;
     reply.header("Cache-Control", "private, no-store");
     reply.header("X-Content-Type-Options", "nosniff");
-    reply.header("Content-Disposition", `attachment; filename="sentinel-${name}.${format}"`);
-    if (format === "json") return reply.type("application/json").send(archive);
-    const rows = (name: string) => (archive.records[name] ?? []) as Record<string, unknown>[];
-    const counts = Object.entries(archive.records)
-      .filter(([, value]) => Array.isArray(value))
-      .map(([table, value]) => `${table.split(".")[1]!.replaceAll("_", " ")}  ${(value as unknown[]).length}`);
-    const incidentRows = rows("incidents.incidents").sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 30);
-    return reply.type("application/pdf").send(await reportPdf("Security overview", [
-      { heading: "Scope", lines: [archive.organisation.name, archive.project?.name ?? "All projects", `Generated ${archive.exported_at}`] },
-      { heading: "Record counts", lines: counts },
-      { heading: "Recent incidents", lines: incidentRows.length ? incidentRows.map((i) =>
-        `${i.title}  |  ${i.severity}  |  ${i.status}`) : ["No incidents in this scope."] },
-      { heading: "Detailed records", lines: ["Use the JSON export for complete records, timelines and investigation output."] },
-    ]));
+    reply.header("Access-Control-Expose-Headers", "Content-Disposition");
+    reply.header("Content-Disposition", `attachment; filename="sentinel-${name}.json"`);
+    return reply.type("application/json").send(archive);
+  } });
+
+  app.route({ method: "GET", url: `${O}/:orgId/reports/endpoint/pdf`, config: { access: "report.export" }, handler: async (req, reply) => {
+    const runtimeContext = {
+      profile: c.env?.APP_ENV ?? "development",
+      hostedBeta: c.env?.APP_ENV === "hosted_beta",
+      aiProvider: c.env?.AI_PROVIDER ?? "ollama",
+      responseExecutionEnabled: c.env?.RESPONSE_EXECUTION_ENABLED ?? true,
+    };
+    const reportData = await scoped(c, req, "report.export", async (cl, p) => {
+      const data = await buildAssessmentReportData(cl, p, { scopeKind: "endpoint", runtimeContext });
+      await writeAudit(cl, { orgId: p.orgId, actorId: p.userId, action: "report.export_endpoint_pdf", targetType: "organisation", targetId: p.orgId, result: "success", requestId: req.id });
+      return data;
+    });
+    const filename = buildPdfFilename(reportData.meta.organisationName, "Endpoints", "Security-Assessment", reportData.meta.generatedAt);
+    reply.header("Cache-Control", "private, no-store");
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Access-Control-Expose-Headers", "Content-Disposition");
+    reply.header("Content-Disposition", `attachment; filename="${filename}"`);
+    return reply.type("application/pdf").send(await renderSecurityAssessmentPdf(reportData));
   } });
 
   app.route({ method: "GET", url: `${O}/:orgId/reports/:id/pdf`, config: { access: "report.export" }, handler: async (req, reply) => {
     const id = uuid.safeParse((req.params as { id: string }).id);
     if (!id.success) throw notFound();
-    const report = await scoped(c, req, "report.export", async (cl, p) => {
+    const loaded = await scoped(c, req, "report.export", async (cl, p) => {
       const row = (await cl.query(
-        `select payload from operations.reports where organisation_id=$1 and id=$2
-         and kind='incident_summary' and status='ready' and expires_at>now()`, [p.orgId, id.data])).rows[0];
+        `select r.payload, o.name as org_name
+           from operations.reports r
+           join core.organisations o on o.id=r.organisation_id
+          where r.organisation_id=$1 and r.id=$2
+            and r.kind='incident_summary' and r.status='ready' and r.expires_at>now()`,
+        [p.orgId, id.data],
+      )).rows[0];
       if (!row) throw notFound();
-      return row.payload;
+      return { payload: row.payload as Record<string, unknown>, orgName: String(row.org_name) };
     });
-    const incident = report.incident;
-    const investigation = report.investigation_report;
-    const sections = [
-      { heading: "Incident", lines: [String(incident.title), `Severity: ${incident.severity}    Status: ${incident.status}`, `Incident ID: ${incident.id}`, `Report generated: ${report.generated_at}`] },
-      { heading: "Investigation", lines: investigation ? [investigation.summary, investigation.suspected_explanation].filter(Boolean).map(String) : ["No investigation report was available."] },
-    ];
-    if (Array.isArray(investigation?.observed_facts)) sections.push({ heading: "Observed evidence", lines: investigation.observed_facts.map(String) });
+    const incidentData = buildIncidentReportDataFromPayload(loaded.orgName, id.data, loaded.payload);
+    const filename = buildPdfFilename(loaded.orgName, "", "Incident-Report", incidentData.meta.generatedAt);
     reply.header("Cache-Control", "private, no-store");
     reply.header("X-Content-Type-Options", "nosniff");
-    reply.header("Content-Disposition", `attachment; filename="sentinel-incident-${id.data}.pdf"`);
-    return reply.type("application/pdf").send(await reportPdf("Incident report", sections));
+    reply.header("Access-Control-Expose-Headers", "Content-Disposition");
+    reply.header("Content-Disposition", `attachment; filename="${filename}"`);
+    return reply.type("application/pdf").send(await renderIncidentReportPdf(incidentData));
   } });
 
   app.route({ method: "POST", url: `${O}/:orgId/permanent-deletion`, config: { access: "organisation.delete" }, handler: async (req) => {

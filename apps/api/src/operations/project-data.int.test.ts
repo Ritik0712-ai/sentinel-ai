@@ -63,8 +63,18 @@ describe("project data boundaries", () => {
       payload: { project_id: a.id, format: "pdf" } });
     expect(pdf.statusCode).toBe(200);
     expect(pdf.headers["content-type"]).toContain("application/pdf");
+    expect(String(pdf.headers["cache-control"])).toContain("no-store");
+    expect(String(pdf.headers["x-content-type-options"])).toBe("nosniff");
+    expect(String(pdf.headers["content-disposition"])).toMatch(/^attachment; filename="Sentinel-AI_.*Security-Assessment_.*\.pdf"$/);
     expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
     if (process.env.TEST_PROJECT_PDF) await writeFile(process.env.TEST_PROJECT_PDF, pdf.rawPayload);
+
+    const epPdf = await t.app.inject({ method: "GET", url: `${base}/reports/endpoint/pdf`,
+      headers: { origin: ORIGIN, cookie: owner.cookie, "x-forwarded-for": owner.ip } });
+    expect(epPdf.statusCode).toBe(200);
+    expect(epPdf.headers["content-type"]).toContain("application/pdf");
+    expect(String(epPdf.headers["content-disposition"])).toContain("Endpoints");
+    expect(epPdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
 
     expect((await owner.req("POST", `${base}/permanent-deletion`, { project_id: a.id, confirmation: b.name })).status).toBe(400);
     expect((await owner.req("POST", `${base}/permanent-deletion`, { project_id: a.id, confirmation: a.name })).status).toBe(200);
