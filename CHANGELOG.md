@@ -1,11 +1,24 @@
 # Changelog
 
-## Unreleased — Sentinel AI 3.3 to 4.3 (`feat/sentinel-3.3-to-4.3`)
-- **M3.3 Security Doctor:** Deterministic scored host checks (`pass`/`fail`/`unknown`/`inaccessible`/`unsupported`/`stale`), coverage tracking, recurrence detection, justified dismissals, and Guided Remediation Centre (`/app/[orgId]/doctor`).
-- **M3.4 Desktop App (Tauri v2):** Scaffolded `apps/desktop/` with allowlisted Python agent IPC bridge (no shell plugin), strict CSP, OS keyring token storage, and Mode A (Hosted) / Mode B (Local) disclosures (`B15` documents missing Rust/signing).
+## 4.3.0 — Final Release & Maintenance Mode (2026-12-24)
+Sentinel AI transitions to **maintenance mode** (security fixes, dependency updates, and bug fixes only; major feature development frozen).
+
+### Added & Hardened
+- **M3.3 Security Doctor:** Deterministic host checks (`pass`/`fail`/`unknown`/`inaccessible`/`unsupported`/`stale`), coverage transparency (no letter grade below 75% coverage; honest `Unassessed`/`Partial`/`Complete` banners), recurrence detection, justified dismissals, and Guided Remediation Centre (`/app/[orgId]/doctor`).
+- **M3.4 Sentinel Desktop Companion (v3.4.0, Tauri v2):** Self-contained macOS Apple Silicon app bundling all 10 runtime Python agent files (`Contents/Resources/sentinel-agent/`), 5-step guided first-run onboarding (zero Terminal commands), per-mode isolated Hosted/Local state & OS Keychain accounts (`SENTINEL_ENROLL_TOKEN`, never CLI argv), 7-section sidebar UI (Overview, Doctor, Network, Processes, Vulnerabilities, Monitoring 4×2 controls, Settings w/ collapsed raw JSON diagnostics), and verified live against hosted Sentinel beta (`9/9` acceptance steps). *Build is unsigned (`B15`) under strict `₹0` spend.*
 - **M3.5 Supply Chain & GitHub Security:** Lockfile SBOM extractor (`package-lock.json`, `pnpm-lock.yaml`, `requirements.txt`, `go.mod`, `pom.xml`), historical scan diffs, SHA-pinned least-privilege CI workflow, and approval-gated remediation PR proposals (auto-merge disabled).
-- **M3.6 Cross-Platform Compatibility:** Added Linux/Windows `collect_active_connections`, unit tests for degraded modes, and 10-capability matrix (`B13`).
-- **M3.7 Product Hardening:** Fixed `B17` credential revocation `COMMIT`-before-`204` ordering; added `SECURITY.md`, `PRIVACY.md`, `CONTRIBUTING.md`, `docs/THREAT_MODEL.md`, and deterministic release manifest builder.
+- **M3.6 Cross-Platform Compatibility:** Linux/Windows `collect_active_connections`, unit tests for degraded modes, and 10-capability matrix (`B13`).
+- **M3.7 Product Hardening:** Fixed `B17` credential revocation & device credential `mint`/`rotate` `COMMIT`-before-response ordering; added `SECURITY.md`, `PRIVACY.md`, `CONTRIBUTING.md`, `docs/THREAT_MODEL.md`, and deterministic SHA-256 release manifest builder.
+- **M4.0–M4.3 Platform Expansion:** Read-only AWS/Azure CSPM evaluators (`--confirm-readonly` dry-run default), env-value-stripped container security checks, metadata-only defensive telemetry (`osquery`, `YARA`, `ClamAV`, `Suricata`, native auth, Sysmon) with MITRE ATT&CK cross-source correlation, and multi-device fleet management + Unified 6-Domain Security Posture overview.
+- **Workspace Deletion Fix (`0038_workspace_deletion_grants.sql`):** Fixed HTTP 500 during full workspace deletion while preserving `core.audit_records` append-only immutability (`audit_no_update` trigger intact) and `REGISTRATION_MODE=open` / `HOSTED_MAX_ACCOUNTS=10`.
+- **Optional On-Demand Scanners (Zero Daemons):** Verified `trivy 0.77.0`, `osqueryi 5.24.1`, `yara 4.6.0`, and `ClamAV 1.5.5` strictly on demand (`clamav: none`, no `osquery` LaunchDaemon).
+- **Documentation & README:** Updated `README.md`, `docs/DESKTOP_APP.md`, `docs/CAPABILITIES_MATRIX.md`, `docs/AWS_READONLY_ASSESSMENT.md`, and `docs/releases/v4.3.0/` release artifacts.
+
+### Known Limitations & Maintenance Notes
+- `pnpm audit --prod --audit-level=high` reports **0** production vulnerabilities. Offline `trivy fs` on `pnpm-lock.yaml` reports `4 CRITICAL / 1 HIGH` in dev-only test runner packages (`vitest 2.1.9`, `vite 5.4.21`, `tinypool 1.1.1`) — tracked for maintenance dependency bump.
+- Native Ubuntu Linux & Windows 11 host verification remain pending (`B13`).
+- Public Developer ID signed/notarized macOS installers remain blocked at `₹0` (`B15`).
+- Commercial production gates (external pen-test, KMS, compliance certifications) remain open under `M9` (`B05`, `B06`).
 
 ## 3.2.0 & PDF Redesign (`main` @ `6f83457`)
 - Merged Milestone 3.2 persistent endpoint monitoring (opt-in user-session `launchd`/`systemd --user`/Windows templates, local notifications, credential rotation, M2 profiling).
