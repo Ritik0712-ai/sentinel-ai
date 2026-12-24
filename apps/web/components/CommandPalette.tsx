@@ -26,6 +26,7 @@ export function CommandPalette({ orgId, collapsed = false }: { orgId: string; co
     { kind: "page", id: "ti", title: "Threat Intelligence", subtitle: "CISA KEV & MITRE ATT&CK catalog", href: `${base}/threat-intel` },
     { kind: "page", id: "cl", title: "Cloud Security (CSPM)", subtitle: "Read-only AWS & Azure configuration posture", href: `${base}/cloud` },
     { kind: "page", id: "cn", title: "Container Security", subtitle: "Image risks, privileged flags & Trivy ingestion", href: `${base}/containers` },
+    { kind: "page", id: "df", title: "Defensive Telemetry", subtitle: "Optional osquery, YARA, ClamAV & Suricata feeds", href: `${base}/defensive` },
     { kind: "page", id: "rs", title: "Response Centre", subtitle: "SOAR approvals, Slack/Discord/Teams webhooks", href: `${base}/responses` },
     { kind: "page", id: "cp", title: "Compliance Readiness", subtitle: "OWASP / NIST self-assessment & weekly digest", href: `${base}/compliance` },
   ];

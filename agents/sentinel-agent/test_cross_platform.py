@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from collectors import linux, windows
+from defensive_adapters import probe_optional_scanners
 
 
 class TestCrossPlatformCollectors(unittest.TestCase):
@@ -66,6 +67,12 @@ class TestCrossPlatformCollectors(unittest.TestCase):
 
             cfg, _ = windows.collect_security_config()
             self.assertEqual(cfg, [])
+
+    def test_optional_defensive_adapters_probe_gracefully(self):
+        with patch("defensive_adapters.shutil.which", return_value=None):
+            res = probe_optional_scanners()
+            self.assertEqual(len(res), 3)
+            self.assertTrue(all(r["status"] == "unavailable" for r in res))
 
 
 if __name__ == "__main__":

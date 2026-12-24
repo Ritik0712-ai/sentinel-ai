@@ -25,6 +25,7 @@ import {
   Radar,
   ServerCog,
   Shield,
+  ShieldCheck,
   ShieldAlert,
   Sparkles,
   Stethoscope,
@@ -184,6 +185,7 @@ export function AppShell({
         { href: `${base}/threat-intel`, label: "Threat Intelligence", icon: <ShieldAlert size={15} /> },
         { href: `${base}/cloud`, label: "Cloud Security", icon: <Cloud size={15} /> },
         { href: `${base}/containers`, label: "Container Security", icon: <Box size={15} /> },
+        { href: `${base}/defensive`, label: "Defensive Telemetry", icon: <ShieldCheck size={15} /> },
       ],
     },
     {
