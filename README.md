@@ -2,16 +2,17 @@
 
 <img src="docs/assets/sentinel-logo.png" alt="Sentinel AI Logo" width="96" height="96" />
 
-# Sentinel AI 2.0
+# Sentinel AI 4.3
 
 ### **Detect. Understand. Respond.**
-**Unified AI-Native Application Security Platform for Modern Software Teams**
+**Unified Local-First & Cloud AI-Native Cybersecurity Platform**
 
 [![Live Beta](https://img.shields.io/badge/Live_Beta-sentinel--ai--beta--wheat.vercel.app-0ea5e9?style=for-the-badge)](https://sentinel-ai-beta-wheat.vercel.app)
-[![Stack](https://img.shields.io/badge/Next.js_15_|_Fastify_5_|_PG17_pgvector-0f172a?style=for-the-badge)](#architecture)
-[![AI](https://img.shields.io/badge/Cloudflare_Workers_AI_|_Local_Ollama-10b981?style=for-the-badge)](#ai-security-analyst--hybrid-rag)
-[![Tests](https://img.shields.io/badge/Verified_Tests-212%2F212_Passing-16a34a?style=for-the-badge)](#verified-engineering-metrics)
-[![Budget](https://img.shields.io/badge/Cloud_Spend-₹0_Free_Tier-6366f1?style=for-the-badge)](#infrastructure--zero-spend-architecture)
+[![Stack](https://img.shields.io/badge/Next.js_15_|_Fastify_5_|_PG17_pgvector_|_Tauri_v2-0f172a?style=for-the-badge)](#architecture)
+[![AI](https://img.shields.io/badge/Cloudflare_Workers_AI_|_Local_Ollama-10b981?style=for-the-badge)](#zero-spend-architecture)
+[![Tests](https://img.shields.io/badge/Verified_Tests-254_Passing-16a34a?style=for-the-badge)](#verified-engineering-metrics)
+[![License](https://img.shields.io/badge/License-Apache--2.0-3b82f6?style=for-the-badge)](LICENSE)
+[![Budget](https://img.shields.io/badge/Cloud_Spend-₹0_Free_Tier-6366f1?style=for-the-badge)](#zero-spend-architecture)
 
 </div>
 
@@ -19,21 +20,22 @@
 
 ## Overview
 
-**Sentinel AI 2.0** is an application-layer cybersecurity operations platform built around the full defensive lifecycle: **Discover → Detect → Investigate → Respond → Improve**.
+**Sentinel AI 4.3** is an open-source (`Apache-2.0`), local-first and cloud-compatible cybersecurity operations platform covering the full defensive lifecycle: **Discover → Detect → Investigate → Respond → Improve**.
 
-Modern software teams face fragmented application logs, alert fatigue, unmonitored APIs, dependency vulnerabilities, misconfigured web headers, and slow manual investigations. Sentinel AI unifies:
+It unifies **6 core security domains** across applications, endpoints, websites, supply chains, containers, and cloud posture — paired with a native **Tauri v2 Desktop Companion (v3.4.0)**, a non-root Python endpoint agent, deterministic **Security Doctor** assessments, vector PDF reporting, evidence-grounded AI Copilot analysis, and human-governed SOAR responses.
 
-- **Application SIEM & Telemetry** (32 structured event types, 6 framework templates, durable PostgreSQL ingestion)
-- **Deterministic Detection & UEBA** (22 OWASP API Top 10 & MITRE ATT&CK-mapped rules + online Welford statistical baselines)
-- **Vulnerability & Repository Security** (SBOM inventory, OSV advisory lookups, secret-redacted Gitleaks/Semgrep ingestion)
-- **Web Security Auditing & Asset Inventory** (ownership-verified, SSRF-safe passive TLS/header/CORS/cookie checks)
-- **Application-Level Data Loss Prevention (DLP)** (metadata-only bulk download, export, public-share, and deletion policies)
-- **Threat Intelligence** (source-attributed CISA Known Exploited Vulnerabilities & MITRE ATT&CK enrichment)
-- **Human-Governed SOAR** (default-deny policies, separation of duties, expiring approvals, HMAC-signed adapters, isolated execution)
-- **Multi-Domain AI Security Analyst (Copilot)** (permission-aware hybrid `pgvector` + full-text RAG, evidence-grounded citations, local Ollama & Cloudflare Workers AI)
-- **Explainable Security Posture Management** (deterministic scoring, historical snapshots, exportable Markdown/JSON executive reports)
+- **Unified 6-Domain Security Posture** — Endpoints & Devices, Applications & APIs, Web Security, Repositories & Supply Chain, Containers, and Cloud Posture (CSPM)
+- **Native Endpoint Agent & Desktop Companion (v3.4.0)** — Bundled Python agent, 5-step guided onboarding (zero Terminal commands), per-mode isolated OS Keychain credentials, live ports/connections/processes/software views, and native notifications
+- **Sentinel Security Doctor** — Deterministic, explainable host checks with honest coverage transparency (never displays a misleading `100` score or letter grade when coverage is partial or unassessed)
+- **Application SIEM, Rule Studio & UEBA** — 32 structured event types, 22 OWASP API Top 10 & MITRE ATT&CK rules, custom rules with 7-day dry-run replay, maintenance suppression windows, and Welford statistical baselines
+- **General-Purpose Multi-User Telemetry** — Explicit `TEST` / `STAGING` / `PRODUCTION` modes with app-scoped HMAC actor pseudonymisation (no mandatory `SENTINEL_TEST_EMAIL`) and 6 framework templates
+- **Supply Chain, Containers & Cloud Posture** — Lockfile SBOM extraction, live `api.osv.dev` lookups, reviewable PR proposals (auto-merge disabled), env-value-stripped container risk checks, and read-only AWS/Azure CSPM evaluators
+- **Optional On-Demand Defensive Telemetry** — Metadata-only integration with `osqueryi`, `yara`, `clamscan`, and `trivy` plus MITRE ATT&CK cross-source correlation (strictly on-demand — zero background daemons)
+- **AI Security Analyst & Hybrid RAG** — Multi-turn Copilot with SSE streaming, natural-language Event Explorer translation, remediation drafting, clickable citations, and post-revocation narrative withholding
+- **Vector PDF Reporting Engine** — Pure `pdfkit` A4 executive overview, endpoint, project, and incident investigation reports with KPI grids, radial gauges, charts, paginated tables, and observed-facts vs AI-analysis separation
+- **Human-Governed SOAR** — Default-deny policies, separation of duties, step-up MFA approval, HMAC-signed adapters, and isolated execution via `sentinel_response`
 
-> **Scope note:** Sentinel AI complements existing infrastructure security controls. It focuses on application-layer telemetry, configuration, vulnerability, and incident intelligence—it is not an endpoint antivirus/EDR agent or a drop-in replacement for every legacy enterprise SIEM.
+> **Honest scope note:** Sentinel AI is a lightweight, transparent cybersecurity operations platform built for developers, personal machines, and authorized workloads. Its endpoint agent uses **non-root periodic snapshots** rather than kernel-level EDR/EndpointSecurity tracing or enterprise antivirus. Cloud and container evaluators are recommendation-only, and consequential response execution remains disabled in the restricted hosted beta.
 
 ---
 
@@ -53,6 +55,26 @@ Modern software teams face fragmented application logs, alert fatigue, unmonitor
   </tr>
 </table>
 
+### Sentinel AI 4.3 — Unified 6-Domain Web Dashboard
+<p align="center">
+  <img src="docs/assets/dashboard-overview-dark.png" alt="Sentinel AI 4.3 Unified 6-Domain Security Overview" width="100%" />
+</p>
+<p align="center"><em>Security Overview with 7 Live KPIs, Module Shortcuts, Honest Single-Snapshot Posture, and Unified 6-Domain Posture</em></p>
+
+### Sentinel Desktop Companion v3.4.0 (Tauri v2 — Apple Silicon M2)
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/desktop-doctor-dark.png" alt="Sentinel Desktop Security Doctor" />
+      <p align="center"><em>Security Doctor — Honest Coverage Transparency &amp; Remediation</em></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/desktop-monitoring-dark.png" alt="Sentinel Desktop Monitoring Controls" />
+      <p align="center"><em>Monitoring — Live PID Status &amp; Allowlisted 4×2 Lifecycle Controls</em></p>
+    </td>
+  </tr>
+</table>
+
 ### End-to-End Security Workflow & AI Security Analyst
 <table>
   <tr>
@@ -62,7 +84,7 @@ Modern software teams face fragmented application logs, alert fatigue, unmonitor
     </td>
     <td width="50%">
       <img src="docs/assets/copilot-dark.png" alt="AI Security Analyst Copilot Showcase" />
-      <p align="center"><em>Evidence-Grounded AI Copilot with Clickable Citations & Uncertainty Handling</em></p>
+      <p align="center"><em>Evidence-Grounded AI Copilot with Clickable Citations &amp; Uncertainty Handling</em></p>
     </td>
   </tr>
 </table>
@@ -76,41 +98,50 @@ Modern software teams face fragmented application logs, alert fatigue, unmonitor
 
 ## Architecture
 
-Sentinel AI enforces strict trust boundaries between the public web UI, the authenticated API, the PostgreSQL tenant-isolated data plane (`FORCE ROW LEVEL SECURITY`), background processing, AI inference, and isolated response execution.
+Sentinel AI enforces strict trust boundaries across the public web app, desktop companion, native endpoint agent, Fastify API, PostgreSQL `FORCE ROW LEVEL SECURITY` data plane, AI providers, and isolated response execution.
 
 ```mermaid
 flowchart TB
-    subgraph External["Integrated Applications (e.g. Voxora, StoreIt)"]
-        SDK["Sentinel TypeScript SDK / REST / Spring Boot / FastAPI"]
-        SCAN["Local & CI Scanner (scripts/scan-repo.mjs)\nOSV · CycloneDX · Gitleaks · Semgrep"]
+    subgraph Endpoints["Endpoints & Optional On-Demand Scanners"]
+        DESKTOP["Sentinel Desktop v3.4.0 (Tauri v2)\nBundled Python Agent · OS Keychain · No Shell Plugin"]
+        AGENT["Native Python Agent (v3.2.0)\nPorts · Connections · Processes · Config · FIM · Offline Queue"]
+        OPT["Optional On-Demand Scanners (Zero Daemons)\ntrivy · osqueryi · yara · clamscan"]
     end
 
-    subgraph Edge["Frontend (Vercel Hobby · Next.js 15)"]
-        WEB["Landing · Auth/MFA · Security Overview · AI Copilot\nIntegrations · Rules/UEBA · Vulns · Web Security · DLP · Threat Intel · SOAR"]
+    subgraph External["Applications, Cloud & Repositories"]
+        SDK["@sentinel/sdk / Express / Next.js / Spring Boot / FastAPI / Django"]
+        SCAN["CLIs: scan-repo.mjs · scan-containers.mjs · collect-cloud-posture.mjs"]
+    end
+
+    subgraph Edge["Web Frontend (Vercel Hobby · Next.js 15)"]
+        WEB["Overview · AI Copilot · Endpoints & Fleet · Doctor · Rules Studio\nVulns/SBOM · Web Security · DLP · Threat Intel · Cloud · Containers · Defensive · SOAR · Reports"]
     end
 
     subgraph Core["Backend API & Adaptive Worker (Render Free · Fastify 5)"]
-        API["Fastify REST + SSE API\nBetter Auth · RBAC · Per-App Grants · SSRF Guard · Secret Redaction"]
-        WORKER["Bounded Outbox Worker\n22 Detection Rules · Welford UEBA · Incident Correlation · AI Investigations"]
+        API["Fastify REST + SSE API + PDFKit Vector Reports\nBetter Auth · TOTP MFA · RBAC · Per-App Grants · SSRF Guard · Redaction"]
+        WORKER["Bounded Outbox Worker\n22 Rules + Custom Studio · Welford UEBA · Attack Graph · AI Investigations"]
         POLICY["Independent Policy Engine\nDefault-Deny · Separation of Duties · Step-Up MFA"]
     end
 
     subgraph Data["PostgreSQL 17 + pgvector (Neon Free / Local Docker)"]
-        PG["47+ FORCE RLS Tables · Restricted Roles (sentinel_app / sentinel_response)\nTelemetry · Incidents · SBOM/Vulns · Web Audits · DLP · Threat Intel · Audit Chain"]
+        PG["38 Ordered SQL Migrations (0001–0038)\nFORCE RLS · Immutable Audit Ledger · Restricted Roles (sentinel_app / sentinel_response)"]
     end
 
-    subgraph Providers["Zero-Spend AI, Threat Feeds & Email Providers"]
-        AI["Cloudflare Workers AI (Hosted)\nLlama 3.1 8B + BGE-Small 384d\n---\nLocal Ollama (Dev)\nQwen 2.5 1.5B + All-MiniLM 384d"]
-        MAIL["Gmail REST API over HTTPS (Hosted)\nGmail SMTP TLS 465 (Local)\nMailpit (CI/Tests)"]
-        FEEDS["Public Free Feeds\nCISA KEV · OSV API · MITRE ATT&CK"]
+    subgraph Providers["Zero-Spend AI, Threat Feeds & Email"]
+        AI["Cloudflare Workers AI (Hosted): Llama 3.1 8B + BGE-Small 384d\nLocal Ollama (Dev): qwen2.5:1.5b + all-minilm 384d"]
+        MAIL["Gmail REST API HTTPS (Hosted) · Gmail SMTP TLS 465 (Local) · Mailpit (CI)"]
+        FEEDS["Public Free Feeds: CISA KEV · OSV API · MITRE ATT&CK"]
     end
 
     subgraph Isolated["Isolated Execution (Local Only — Disabled in Hosted Beta)"]
-        RESP["apps/response-worker\nRestricted sentinel_response DB Role · HMAC Signed Adapters"]
+        RESP["apps/response-worker\nRestricted sentinel_response Role · HMAC-Signed Adapters"]
     end
 
-    SDK -- "HTTPS + Scoped API Key" --> API
-    SCAN -- "Secret-Redacted JSON" --> API
+    DESKTOP --> AGENT
+    OPT -. "On-Demand JSON" .-> AGENT
+    AGENT -- "HTTPS/Loopback + snt_dev_*" --> API
+    SDK -- "HTTPS + snt_live_*" --> API
+    SCAN -- "Redacted Metadata JSON" --> API
     WEB -- "Same-Origin HTTPS + CSRF + Cookies" --> API
     API --> PG
     API --> WORKER
@@ -126,51 +157,109 @@ flowchart TB
 
 ---
 
-## Core Platform Capabilities (R1 + Sentinel AI 2.0)
+## Core Platform Capabilities
 
-| Module | Route | Key Features |
+| Module | Route | Key Capabilities |
 |---|---|---|
-| **Security Overview & Posture** | `/app/[orgId]` | Real-time workspace KPIs, explainable 0–100 operational posture score (with deductions & disclaimer), prioritised remediation recommendations, and exportable Markdown/JSON reports. |
-| **AI Security Analyst (Copilot)** | `/app/[orgId]/copilot` | Dedicated multi-turn conversational analyst with scope selector (org/app/env/incident), SSE streaming, persistent history, deterministic queries across incidents/vulns/KEV/web/DLP, clickable citations, and post-revocation narrative withholding. |
-| **Integrations & Telemetry** | `/app/[orgId]/integrations` | 4-step Integration Wizard for Express, Next.js, Java Spring Boot, FastAPI, Django, and Generic REST; scoped credentials (`snt_live_*`); live test-event trigger; ingestion health & rejection diagnostics. |
-| **Event Explorer** | `/app/[orgId]/events` | Filterable security telemetry across 32 event types (Auth, MFA, API abuse, rate-limit violations, file downloads, exports, public shares, deletions) with automatic secret/body redaction. |
-| **Detection Rules & UEBA** | `/app/[orgId]/rules` | 22 configurable, versioned detection rules mapped to OWASP API Security Top 10 & MITRE ATT&CK, plus per-application Welford statistical behaviour baselines and anomaly indicators. |
-| **Incidents & Investigations** | `/app/[orgId]/incidents/[id]` | Evidence-backed correlated incident timelines, confidence levels (`low`/`medium`/`high`), `suspicious_indicator` vs `confirmed_attack` classification, and structured AI investigation reports. |
-| **Vulnerabilities & Repo Security** | `/app/[orgId]/vulnerabilities` | Ownership-attested repository registry, SBOM component inventory, live `api.osv.dev` batch vulnerability lookups, secret-redacted local/CI scan ingestion, deduplication, and rescan resolution tracking. |
-| **Web Security & Asset Inventory** | `/app/[orgId]/web-security` | Unified inventory across apps, envs, integrations, repos, and domains; `http_well_known` / `dns_txt` ownership verification; SSRF-safe passive checks for HTTPS, TLS expiry, HSTS, CSP, XCTO, Referrer, Permissions, Clickjacking, Cookies, and CORS. |
-| **Data Protection (DLP)** | `/app/[orgId]/dlp` | Metadata-only per-application DLP thresholds (bulk downloads, exports, public sharing, destructive deletes), sensitivity tiers (`public`/`internal`/`confidential`/`restricted`), and StoreIt Spring Boot telemetry patterns. |
-| **Threat Intelligence** | `/app/[orgId]/threat-intel` | Source-attributed CISA Known Exploited Vulnerabilities (KEV) & MITRE ATT&CK catalog with bounded caching and automatic `is_kev` enrichment on workspace vulnerability findings. |
-| **Response Centre (SOAR)** | `/app/[orgId]/responses` | Human-governed response proposals across 6 actions (`session.revoke`, `account.suspend`, `api_key.revoke`, `share_link.revoke`, `access.restrict`, `notification.send`), HMAC-signed adapters, step-up MFA approval, separation of duties, and emergency automation freeze. |
-| **Knowledge Base (Hybrid RAG)** | `/app/[orgId]/knowledge` | Approved runbooks & security playbooks chunked and indexed with `pgvector` (384d) + PostgreSQL full-text search, strictly isolated by `(embedding_provider, embedding_model)`. |
-| **Reports, Retention & Audit** | `/app/[orgId]/reports` | Scoped JSON/PDF/Markdown exports, automated retention & expiry maintenance, tamper-evident hash-chained audit logs, and encrypted backup/restore drills. |
-| **Account Security & MFA** | `/account/security` | Local vector SVG QR TOTP enrolment (zero external QR APIs), 6-digit paste-enabled OTP verification, step-up protected recovery code regeneration, session management, and MFA reconfiguration. |
+| **Security Overview & Unified Posture** | `/app/[orgId]` | 7 live KPIs, 4-path **Guided Setup Guide**, explainable 0–100 posture score, **Unified 6-Domain Security Posture** card, prioritised remediation, and `Cmd+K` global search. |
+| **AI Security Analyst (Copilot)** | `/app/[orgId]/copilot` | Multi-turn conversational analyst with scope selector (org/app/env/incident), SSE streaming, NL Event Explorer query translator, remediation drafter, clickable citations, and post-revocation narrative withholding. |
+| **Endpoints & Fleet Management** | `/app/[orgId]/endpoints` | Authorized device enrollment (`snt_dev_*`), key rotation, live ports/TCP connections/processes/Homebrew inventory, device groups, policies, OS filtering, offline detection, and persistent background service commands. |
+| **Sentinel Security Doctor** | `/app/[orgId]/doctor` | Deterministic host checks (`pass` / `fail` / `unknown` / `inaccessible` / `unsupported` / `stale`), recurrence tracking, justified dismissals, and **coverage transparency** (suppresses letter grades below 75% coverage). |
+| **Integrations & Telemetry** | `/app/[orgId]/integrations` | 4-step wizard for Express, Next.js, Java Spring Boot, FastAPI, Django, and Generic REST; `TEST` / `STAGING` / `PRODUCTION` modes with HMAC actor pseudonymisation; 14-day key expiry reminders; delivery diagnostics. |
+| **Event Explorer** | `/app/[orgId]/events` | Filterable telemetry across 32 event types (Auth, MFA, API abuse, rate-limit violations, resource/file/DLP events) with natural-language filter translation and automatic secret/body redaction. |
+| **Detection Rules, Studio & UEBA** | `/app/[orgId]/rules` | 22 built-in OWASP API Top 10 & MITRE ATT&CK rules, custom **Rule Studio** with 7-day read-only dry-run replay, maintenance suppression windows, and online Welford statistical baselines. |
+| **Incidents & Attack Graph** | `/app/[orgId]/incidents/[id]` | Correlated timelines, visual **Attack Graph & Kill-Chain stages**, confidence levels, triage checklist, false-positive feedback, and structured AI investigation reports. |
+| **Actor Risk Profiles** | `/app/[orgId]/actors/[actorId]` | Per-application pseudonymous actor timelines, triggered rules, and anomaly context (never correlates identities across unrelated apps). |
+| **Vulnerabilities & Supply Chain** | `/app/[orgId]/vulnerabilities` | Ownership-attested repositories, 5-format lockfile SBOM extractor, live `api.osv.dev` batch lookups, severity SLAs, scan diffs, reviewable remediation PR proposals (auto-merge disabled), and SHA-pinned zero-cost GitHub Actions CI YAML. |
+| **Web Security & Asset Inventory** | `/app/[orgId]/web-security` | Unified central asset inventory, observed **Shadow-API** catalog, `http_well_known` / `dns_txt` ownership verification, and SSRF-safe passive TLS/header/CORS/cookie auditing. |
+| **Data Protection (DLP)** | `/app/[orgId]/dlp` | Metadata-only per-application bulk download, export, public-share, and deletion thresholds plus sensitivity classifications (no private file bytes collected). |
+| **Threat Intelligence** | `/app/[orgId]/threat-intel` | Cached CISA Known Exploited Vulnerabilities (KEV) & MITRE ATT&CK catalog with automatic `is_kev` enrichment on workspace vulnerability findings. |
+| **Cloud Security (CSPM)** | `/app/[orgId]/cloud` | Read-only AWS & Azure posture evaluator paired with dry-run-by-default CLI (`scripts/collect-cloud-posture.mjs --confirm-readonly`); recommendation-only. |
+| **Container Security** | `/app/[orgId]/containers` | Config risk checks (privileged, `docker.sock`, root user, exposed ports) + optional Trivy CVE ingestion via `scripts/scan-containers.mjs` with **env values stripped**. |
+| **Defensive Telemetry** | `/app/[orgId]/defensive` | Normalized metadata-only ingestion for `osquery`, native auth, Sysmon, `YARA`, `ClamAV`, and `Suricata` with signature freshness tracking, MITRE cross-source correlation, and FP suppression. |
+| **Response Centre (SOAR)** | `/app/[orgId]/responses` | 6 human-governed actions, HMAC-signed scoped adapters, outbound Slack/Discord/Teams/Generic webhooks, step-up MFA approval, separation of duties, and emergency freeze. |
+| **Knowledge Base (Hybrid RAG)** | `/app/[orgId]/knowledge` | Approved runbooks & playbooks chunked and indexed with `pgvector` (384d) + PostgreSQL full-text search, isolated by `(embedding_provider, embedding_model)`. |
+| **Compliance Readiness** | `/app/[orgId]/compliance` | Evidence-backed OWASP API Top 10 (2023) & NIST CSF 2.0 self-assessment mapping (explicitly not a third-party certification). |
+| **Reports, Retention & Audit** | `/app/[orgId]/reports` | Typed **vector PDFKit engine** (executive overview, endpoint, project, and incident investigation PDFs), JSON/Markdown exports, weekly posture digest, retention expiry, and immutable hash-chained audit ledger (`0038` safe workspace deletion preserves `core.audit_records`). |
+| **Account Security & MFA** | `/account/security` | Local vector SVG QR TOTP enrolment (zero external QR APIs), paste-enabled 6-digit OTP verification, step-up recovery-code regeneration, and session management. |
 
 ---
 
-## Security & Zero Trust Engineering
+## Sentinel Desktop Companion (v3.4.0) & Native Endpoint Agent
 
-- **Authentication & MFA:** Better Auth with `Secure; HttpOnly; SameSite=Lax` cookies, email verification, DB-backed brute-force rate limiting, TOTP MFA with local QR generation, recovery codes, and step-up verification for sensitive mutations.
-- **Tenant & Application Isolation:** Every tenant-scoped table enforces PostgreSQL `FORCE ROW LEVEL SECURITY` (`core.current_org()`), paired with RBAC (`owner`, `admin`, `security_manager`, `analyst`, `developer`, `auditor`, `viewer`) and per-application grants (`core.application_grants`).
-- **Least-Privilege Database Roles:** Runtime API runs as `sentinel_app` (`NOSUPERUSER NOBYPASSRLS NOINHERIT`); response worker runs as `sentinel_response`. Migration-owner credentials are strictly excluded from the hosted runtime.
-- **SSRF & Secret Protection:** Web auditing validates schemes, resolves DNS prior to connection, blocks all private/loopback/link-local/CGNAT/metadata/IPv6-private ranges across every redirect hop, and enforces daily quotas. Telemetry and vulnerability ingestion redact API keys, private keys, JWTs, cookies, raw bodies, and DB URIs before persistence.
-- **AI Safety & Grounding:** All workspace telemetry, logs, and user inputs are fenced inside `<untrusted_workspace_data>`. Citations are validated against authorised evidence registries; revoking a user's app grant withholds historical assistant narratives (`RESTRICTED_HISTORICAL_CONTENT`), not merely citation pills.
-- **Human-in-the-Loop SOAR:** AI can recommend actions but can never self-approve or execute consequential changes. Proposer identity is derived strictly from server-side authentication context.
+The native **Tauri v2** desktop companion under `apps/desktop/` is built for practical, zero-Terminal-command macOS endpoint protection:
+
+- **Self-contained agent bundle:** Packages all 10 runtime Python files from `agents/sentinel-agent/` inside `Sentinel AI.app/Contents/Resources/sentinel-agent/` (`scripts/sync-agent-resources.mjs`), auto-detects Python 3, injects safe macOS `PATH` entries (`/opt/homebrew/bin`, `~/.local/bin`), and runs from any working directory.
+- **5-Step Guided Onboarding Wizard:** Welcome & runtime preflight → Hosted/Local mode & privacy consent → Backend/Dashboard URLs with real `/healthz` test → Browser button to **Endpoints & Devices** + Device ID & `snt_dev_*` input → Live verified telemetry delivery & Start Monitoring.
+- **Strict Security & Isolation:** Zero `tauri-plugin-shell`, strict CSP, allowlisted subcommands only, tokens passed exclusively via `SENTINEL_ENROLL_TOKEN` (never CLI argv), separate **Hosted** vs **Local** state dirs (`~/.sentinel-desktop/state/{hosted,local}`) and OS Keychain accounts (`device-ingest-token-{hosted,local}`) with automatic restart recovery.
+- **7-Section UI:** Security Overview, Security Doctor, Network Activity, Processes, Vulnerabilities, Monitoring (4×2 lifecycle controls with confirmation modal & live PID-backed status), and Settings (collapsed-by-default raw JSON Developer Diagnostics).
+
+```bash
+# Launch the built unsigned local Apple Silicon app (works from any directory)
+open "/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target/release/bundle/macos/Sentinel AI.app"
+
+# Rebuild from source (uses SSD caches to protect internal disk space)
+export RUSTUP_HOME="/Volumes/RitikSSD 1/DeveloperCaches/rustup"
+export CARGO_HOME="/Volumes/RitikSSD 1/DeveloperCaches/cargo"
+export CARGO_TARGET_DIR="/Volumes/RitikSSD 1/DeveloperCaches/sentinel-tauri-target"
+export PATH="/opt/homebrew/opt/rustup/bin:$CARGO_HOME/bin:$PATH"
+cd apps/desktop && pnpm dlx @tauri-apps/cli@2 build --bundles app
+```
+
+- **Local artifacts:** `Sentinel AI.app` (`13M`) and `Sentinel AI_3.4.0_aarch64.dmg` (`4.2M`).
+- **Signing status (`B15`):** Unsigned local dev build — Apple Developer Program signing/notarization ($99/yr) is blocked under strict `₹0` spend. Never disable Gatekeeper or SmartScreen globally. See [docs/DESKTOP_APP.md](docs/DESKTOP_APP.md).
 
 ---
 
-## Infrastructure & Zero-Spend Architecture
+## Local-First Installation & Optional Scanners
 
-Sentinel AI operates with **₹0 additional infrastructure spend** across three independent profiles:
+### One-Command Local Setup
+```bash
+git clone https://github.com/Ritik0712-ai/sentinel-ai.git
+cd sentinel-ai
+./scripts/install-local.sh      # macOS / Linux (idempotent, loopback-only defaults)
+# Windows PowerShell (unverified on native Windows 11 host — see B13):
+# .\scripts\install-local.ps1
+```
 
-| Component | Hosted Beta (`APP_ENV=hosted_beta`) | Local Development (`APP_ENV=development`) | Automated Tests & CI |
+Or run the existing developer stack directly with Docker Desktop (PostgreSQL 17 + `pgvector` + Mailpit):
+```bash
+pnpm install && cp .env.example .env
+docker compose up -d
+pnpm build
+node --env-file=.env packages/database/dist/migrate.js
+./scripts/local-up.sh
+# Optional synthetic demo workspace:
+node --env-file=.env scripts/seed-demo.mjs
+```
+
+- **Web App:** `http://localhost:3000` · **API:** `http://localhost:4000` (`/healthz`, `/readyz`) · **Mailpit:** `http://localhost:8025`
+- **Offline operation:** After initial dependency/model downloads (`ollama pull qwen2.5:1.5b && ollama pull all-minilm`), core monitoring, detection, Security Doctor, and local AI operate offline. If Ollama is unavailable, deterministic detections continue normally and AI analysis reports unavailable rather than fabricating output.
+
+### Optional On-Demand Scanners (Zero Background Daemons)
+Sentinel integrates with optional free open-source scanners verified on Apple Silicon M2 strictly **on demand** (never enabling `clamd` or `osqueryd` LaunchDaemons):
+
+| Tool | Verified Version | Purpose |
+|---|---|---|
+| `trivy` | `0.77.0` | Container/Dockerfile misconfig & dependency CVE scanning (cache on SSD recommended) |
+| `osqueryi` | `5.24.1` | Read-only SQL host inventory & listening port queries (user-local `.app`, no daemon) |
+| `yara` | `4.6.0` | On-demand rule matching against explicitly authorized files |
+| `clamscan` | `1.5.5` | On-demand file scanning (`brew services`: `clamav none`) |
+
+---
+
+## Zero-Spend Architecture
+
+| Component | Hosted Beta (`APP_ENV=hosted_beta`) | Local Self-Hosted (`APP_ENV=development`) | CI & Automated Tests |
 |---|---|---|---|
-| **Frontend** | Vercel Hobby (`Next.js 15`) | `localhost:3000` (`next dev`) | Build + Typecheck + Playwright |
-| **Backend API** | Render Free (`Fastify 5`, Singapore) | `localhost:4000` (`tsx`) | Fastify `.inject()` |
-| **Database & Vectors** | Neon Free PostgreSQL 17 + `pgvector` | Docker PostgreSQL 17 + `pgvector` (`54329`) | Local / GitHub Actions PG17 |
-| **Background Worker** | Adaptive dormant embedded worker (0 SQL when idle) | Standalone `apps/worker` | Direct `processNextJob()` |
-| **Response Worker** | Disabled (`RESPONSE_EXECUTION_ENABLED=false`) | Isolated `apps/response-worker` | Isolated `sentinel_response` tests |
+| **Frontend** | Vercel Hobby (`Next.js 15`) | `localhost:3000` | Build + Typecheck + Playwright |
+| **Backend API** | Render Free (`Fastify 5`, Singapore) | `localhost:4000` | Fastify `.inject()` |
+| **Database & Vectors** | Neon Free PG17 + `pgvector` (`0001`–`0038`) | Docker PG17 + `pgvector` (`54329`) | Local / GitHub Actions PG17 |
+| **Background Worker** | Adaptive dormant embedded worker (0 SQL idle) | Standalone `apps/worker` | Direct `processNextJob()` |
+| **Response Worker** | Disabled (`RESPONSE_EXECUTION_ENABLED=false`) | Isolated `apps/response-worker` | Restricted `sentinel_response` tests |
+| **Desktop & Agent** | Tauri v2 (`Sentinel AI.app`) + bundled Python | Tauri v2 / native Python agent | `cargo test` + `unittest` |
 | **LLM & Embeddings** | Cloudflare Workers AI (`Llama 3.1 8B` + `BGE-Small 384d`) | Local Ollama (`qwen2.5:1.5b` + `all-minilm 384d`) | Deterministic test provider |
-| **Transactional Email** | Gmail REST API over HTTPS (`gmail.send` scope) | Gmail SMTP over TLS 465 | Mailpit (`localhost:1025/8025`) |
+| **Transactional Email** | Gmail REST API HTTPS (`gmail.send`) | Gmail SMTP TLS 465 | Mailpit (`1025`/`8025`) |
 
 ---
 
@@ -179,140 +268,57 @@ Sentinel AI operates with **₹0 additional infrastructure spend** across three 
 ```text
 sentinel-ai/
 ├── apps/
-│   ├── api/                    # Fastify 5 REST/SSE API, Better Auth, RBAC, Ingest, Detection, AI Copilot,
-│   │                           # Vulnerabilities, Web Security, DLP, Threat Intel, SOAR, Posture & Tests
-│   ├── web/                    # Next.js 15 App Router frontend (Landing, Docs, Auth/MFA, 14+ Workspace Modules)
-│   ├── worker/                 # Background outbox processor (22 detection rules, Welford UEBA, AI investigations)
-│   ├── response-worker/        # Isolated response executor using restricted sentinel_response DB role
-│   └── demo-app/               # Synthetic target application for local end-to-end telemetry & containment demos
+│   ├── api/                    # Fastify 5 REST/SSE API, Better Auth, RBAC, 6-domain modules, Vector PDFKit engine
+│   ├── web/                    # Next.js 15 App Router frontend (landing, docs, auth/MFA, 20 workspace routes)
+│   ├── desktop/                # Tauri v2 Desktop Companion (v3.4.0), bundled agent sync, 5-step wizard & 7-section UI
+│   ├── worker/                 # Background outbox processor (22 rules, Rule Studio, UEBA, AI investigations)
+│   ├── response-worker/        # Isolated response executor (restricted sentinel_response DB role)
+│   └── demo-app/               # Synthetic target application for local containment demos
+├── agents/
+│   └── sentinel-agent/         # Native Python 3 endpoint agent (v3.2.0), collectors, notify, FIM, defensive adapters
 ├── packages/
-│   ├── ai/                     # Provider abstraction (Cloudflare Workers AI, Ollama, Deterministic), Hybrid RAG,
-│   │                           # Multi-domain Copilot retrieval, citation validation, prompt-injection fencing
-│   ├── config/                 # Strict Zod environment validation & hosted_beta fail-closed security guards
-│   ├── database/               # PostgreSQL pool builder (Mozilla CA TLS) + 28 ordered SQL migrations (0001–0028)
-│   └── sdk/                    # Zero-dependency TypeScript telemetry SDK (@sentinel/sdk) with retries & receipts
-├── scripts/
-│   ├── local-up.sh             # One-command local startup (Docker PG/Mailpit, migrations, API, workers, web)
-│   ├── seed-demo.mjs           # Populates clearly labelled synthetic demo workspace with telemetry & incidents
-│   ├── scan-repo.mjs           # Local/CI scanner bridge (OSV, CycloneDX, Gitleaks, Semgrep -> redacted JSON)
-│   ├── provision-neon.mjs      # Hardened, free-plan-gated Neon PostgreSQL provisioner with foreign-DB guards
-│   ├── provision-voxora-integration.mjs  # Scoped telemetry setup helper for Voxora integration
-│   ├── verify-cloudflare-ai.mjs / verify-ollama.mjs / verify-copilot-ollama.mjs
-│   ├── gmail-oauth-setup.mjs   # Minimum-scope (gmail.send) Google OAuth helper
-│   └── backup.sh / restore-drill.sh      # AES-256 encrypted backup & full RLS/role restoration drill
-├── docs/
-│   ├── assets/                 # Sanitised screenshots & Sentinel AI logo used in documentation
-│   ├── CLOUD_DEPLOYMENT_AND_VOXORA.md    # Hosted beta deployment & Voxora telemetry readiness guide
-│   ├── LOCAL_RELEASE.md        # Local flagship release runbook
-│   └── *.md                    # 18 authoritative engineering & security specifications
-├── CHECKPOINT.md               # Live engineering progress & verification evidence log
-├── TASKS.md                    # Milestone & task tracker
-└── BLOCKERS.md                 # External/commercial blockers (e.g. M9 pen-test & compliance)
-```
-
----
-
-## Quick Start (Local Development)
-
-### Prerequisites
-- **Node.js** `>= 22`, **pnpm** `>= 9`, and **Docker Desktop** (for local PostgreSQL 17 + pgvector & Mailpit).
-- *(Optional for local AI)* **Ollama** with `qwen2.5:1.5b` and `all-minilm`:
-  ```bash
-  ollama pull qwen2.5:1.5b
-  ollama pull all-minilm
-  ```
-
-### 1. Install, Configure & Migrate
-```bash
-git clone https://github.com/Ritik0712-ai/sentinel-ai.git
-cd sentinel-ai
-pnpm install
-cp .env.example .env
-# Populate AUTH_SECRET (>=32 chars) and local DB URLs in .env
-
-docker compose up -d
-pnpm build
-node --env-file=.env packages/database/dist/migrate.js
-```
-
-### 2. Start the Full Local Stack
-```bash
-./scripts/local-up.sh
-# Optional: seed a clearly labelled synthetic demo workspace
-node --env-file=.env scripts/seed-demo.mjs
-```
-- **Web App:** `http://localhost:3000`
-- **Fastify API:** `http://localhost:4000` (`/healthz`, `/readyz`)
-- **Mailpit UI (when `MAIL_PROVIDER=mailpit`):** `http://localhost:8025`
-
-### 3. Run Verification Tests
-```bash
-pnpm build && pnpm typecheck && pnpm test
-# Full PostgreSQL integration suite (requires local Docker Postgres)
-set -a; source .env; set +a
-MAIL_PROVIDER=mailpit pnpm --filter @sentinel/api exec vitest run src/
-```
-
----
-
-## Integrating External Applications
-
-### TypeScript / Node.js (`@sentinel/sdk` — e.g. Voxora)
-```ts
-import { SentinelClient } from "@sentinel/sdk";
-
-const sentinel = new SentinelClient({
-  endpoint: process.env.SENTINEL_API_URL!, // e.g. https://sentinel-ai-api-13do.onrender.com
-  apiKey: process.env.SENTINEL_API_KEY!,   // Scoped snt_live_* ingest key
-});
-
-await sentinel.track({
-  event_type: "auth.login_failed",
-  actor_id: "usr_48291",
-  outcome: "failure",
-  metadata: { ip_hash: "a94f...", reason: "invalid_password" },
-});
-```
-
-### Java Spring Boot (e.g. StoreIt Metadata-Only DLP)
-Use the **Integration Wizard** (`/app/[orgId]/integrations`) and **Data Protection** (`/app/[orgId]/dlp`) pages for copyable Spring Boot, Express, Next.js, FastAPI, Django, and Generic REST snippets. Never transmit raw passwords, tokens, cookies, or private file bytes.
-
-### Local / CI Repository Vulnerability & SBOM Scanning
-```bash
-# Generates secret-redacted JSON ready for POST /api/v1/organisations/:orgId/repositories/:repoId/ingest-findings
-node scripts/scan-repo.mjs --dir /path/to/your-repo \
-  --osv osv.json \
-  --gitleaks gitleaks.json \
-  --semgrep semgrep.json \
-  --out sentinel-findings.json
+│   ├── ai/                     # Cloudflare Workers AI, Ollama & Deterministic providers, Hybrid RAG, grounding
+│   ├── config/                 # Strict Zod environment validation & hosted_beta fail-closed guards
+│   ├── database/               # PG17 pool builder + 38 ordered SQL migrations (0001–0038)
+│   └── sdk/                    # Zero-dependency TypeScript telemetry SDK (@sentinel/sdk)
+├── scripts/                    # install-local.{sh,ps1}, sentinel-local.sh, local-up.sh, scan-repo.mjs,
+│                               # scan-containers.mjs, collect-cloud-posture.mjs, sentinel-tail.mjs,
+│                               # backup.sh, restore-drill.sh, build-release-manifest.mjs, verification scripts
+├── docs/                       # Specifications, architecture guides, patch guides & sanitized assets/
+├── LICENSE                     # Apache License 2.0
+├── SECURITY.md / PRIVACY.md / CONTRIBUTING.md / CHANGELOG.md
+└── CHECKPOINT.md / TASKS.md / BLOCKERS.md
 ```
 
 ---
 
 ## Verified Engineering Metrics
 
-All metrics below are directly measured from the repository and recorded verification runs (as of commit `ee2c146`, 13 Dec 2026):
+Directly measured from `main` (`ae71901` / `462c0ea`, 24 Dec 2026):
 
 | Metric | Verified Value |
 |---|---|
-| **Automated API & Security Tests** | **21 test files / 212 tests passing** (unit + real PostgreSQL RLS integration) |
-| **Database Schema Migrations** | **28 ordered SQL migrations** (`0001_baseline.sql` – `0028_r29_posture.sql`) |
-| **Detection Rules** | **22 rules** (`RULE-01`–`RULE-22`) mapped to OWASP API Top 10 & MITRE ATT&CK |
-| **Telemetry Event Taxonomy** | **32 structured event types** across Auth, API Security, and Resource/DLP |
-| **Integration Templates** | **6 frameworks** (Express, Next.js, Java Spring Boot, FastAPI, Django, Generic REST) |
-| **Workspace Packages & Apps** | **5 apps + 4 shared packages** in a TypeScript pnpm monorepo |
+| **API & Security Unit Tests** | **6 files / 169 tests passing** (`pnpm test`) |
+| **PostgreSQL 17 Integration Tests** | **27 files / 65 tests passing** (real RLS, RBAC, MFA, endpoint, 4.3 modules, workspace deletion & signup cap) |
+| **Python Endpoint Agent Tests** | **14/14 passing** (`test_agent.py` + `test_cross_platform.py`) |
+| **Desktop Rust Bridge Tests** | **6/6 passing** (`cargo test`) + `validate-bridge.test.mjs` PASS |
+| **End-to-End Browser & Live Desktop** | **9/9 Playwright browser E2E** (`0` page errors) + **9/9 live packaged `.app` acceptance PASS** against hosted beta |
+| **Database Schema Migrations** | **38 ordered SQL migrations** (`0001_baseline.sql` – `0038_workspace_deletion_grants.sql`) applied locally & on Neon Free |
+| **Detection Rules & Event Taxonomy** | **22 built-in rules** + Custom Rule Studio · **32 structured telemetry event types** · **6 framework templates** |
+| **Monorepo Footprint** | **6 apps + 4 shared packages + 1 native Python agent** |
 | **Critical Production Advisories** | **0 critical** (`pnpm audit --prod --audit-level=critical`) |
 
 ---
 
-## Hosted Beta Limitations
+## Hosted Beta Limitations & Registration Policy
 
-The public deployment at **[sentinel-ai-beta-wheat.vercel.app](https://sentinel-ai-beta-wheat.vercel.app)** is an **invite-only, non-commercial portfolio & beta demonstration** operating on free-tier infrastructure:
+The live deployment at **[sentinel-ai-beta-wheat.vercel.app](https://sentinel-ai-beta-wheat.vercel.app)** (`Render` deploy `dep-dcmeh83l550s73c7jerg`, commit `462c0ea`) is a restricted, non-commercial beta running on free-tier infrastructure:
 
-- **Account Cap:** Strictly limited to 10 accounts (`REGISTRATION_MODE=invite_only`).
-- **Scale-to-Zero Compute:** Render Free sleeps after 15 minutes of inactivity (no artificial keep-alive traffic is used; continuous 24/7 SLA monitoring is not claimed). Accepted SDK events remain durable in Neon PostgreSQL and process automatically when the service wakes.
-- **Response Execution:** Consequential target response execution is intentionally disabled (`RESPONSE_EXECUTION_ENABLED=false`) in the hosted beta; full isolated response execution is verified locally via `apps/response-worker`.
-- **Compliance & Commercial Readiness:** Sentinel AI is not SOC 2, ISO 27001, or commercially certified. Independent external penetration testing and compliance validation remain gated under `M9` (see [BLOCKERS.md](BLOCKERS.md)).
+- **Open Signup with Strict Cap:** `REGISTRATION_MODE=open`, strictly capped at **`HOSTED_MAX_ACCOUNTS=10`** (concurrency-safe enforcement verified in `project-data.int.test.ts`).
+- **Scale-to-Zero Compute:** Render Free sleeps after 15 minutes of inactivity (no keep-alive pings; first wake/connection test may take ~1–2 minutes).
+- **Response Execution Disabled:** `RESPONSE_EXECUTION_ENABLED=false` in hosted beta; full isolated execution is verified locally via `apps/response-worker`.
+- **Platform & Signing Limits:** Verified on Apple Silicon macOS (M2). Native Ubuntu Linux & Windows 11 host tests remain unverified (`B13`). Local desktop `.app`/`.dmg` builds are unsigned (`B15`).
+- **Commercial Launch (`M9`):** Not SOC 2 / ISO 27001 certified; independent external pen-testing and managed compliance remain gated under [BLOCKERS.md](BLOCKERS.md) (`B05`, `B06`).
 
 ---
 
@@ -320,15 +326,13 @@ The public deployment at **[sentinel-ai-beta-wheat.vercel.app](https://sentinel-
 
 | Document | Scope |
 |---|---|
-| [docs/PRD.md](docs/PRD.md) | Product scope, personas, and release requirements |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System boundaries, services, and trust zones |
-| [docs/DATABASE.md](docs/DATABASE.md) | PostgreSQL schemas, RLS invariants, and restricted roles |
-| [docs/API.md](docs/API.md) | REST/SSE contracts, error taxonomy, and versioning |
-| [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) | Better Auth, TOTP MFA, recovery codes, and step-up sessions |
-| [docs/PERMISSIONS.md](docs/PERMISSIONS.md) | RBAC capability matrix and per-application grants |
-| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, SSRF, redaction, and zero-trust controls |
-| [docs/AI_ENGINEERING.md](docs/AI_ENGINEERING.md) | Provider abstraction, hybrid RAG, evidence grounding, and prompt fencing |
-| [docs/DETECTION_ENGINE.md](docs/DETECTION_ENGINE.md) | Telemetry ingestion, deterministic rules, UEBA, and correlation |
-| [docs/CLOUD_DEPLOYMENT_AND_VOXORA.md](docs/CLOUD_DEPLOYMENT_AND_VOXORA.md) | Zero-spend Neon/Render/Vercel/Cloudflare/Gmail deployment & Voxora guide |
-| [docs/LOCAL_RELEASE.md](docs/LOCAL_RELEASE.md) | Local flagship deployment, backup, and restore runbook |
-| [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md) | Verification tiers, adversarial tests, and release gates |
+| [docs/COMPLETE_CAPABILITIES_GUIDE.md](docs/COMPLETE_CAPABILITIES_GUIDE.md) | End-to-end breakdown of hosted vs local capabilities & limitations |
+| [docs/DESKTOP_APP.md](docs/DESKTOP_APP.md) | Sentinel Desktop v3.4.0 architecture, security invariants, build & launch guide |
+| [docs/LOCAL_INSTALLATION.md](docs/LOCAL_INSTALLATION.md) | Self-hosted installation, startup, backup, upgrade & uninstall guide |
+| [docs/ENDPOINT_ARCHITECTURE.md](docs/ENDPOINT_ARCHITECTURE.md) | Native agent collectors, offline queue, credentials & isolation |
+| [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) | 10-capability macOS / Linux / Windows compatibility matrix (`B13`) |
+| [docs/CLOUD_DEPLOYMENT_AND_VOXORA.md](docs/CLOUD_DEPLOYMENT_AND_VOXORA.md) | Zero-spend Neon / Render / Vercel / Cloudflare / Gmail deployment guide |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) | Threat model, vulnerability reporting, and metadata-only privacy guarantees |
+| [docs/PRD.md](docs/PRD.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DATABASE.md](docs/DATABASE.md) · [docs/API.md](docs/API.md) | Core product, system, schema & REST/SSE contracts |
+| [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) · [docs/PERMISSIONS.md](docs/PERMISSIONS.md) · [docs/AI_ENGINEERING.md](docs/AI_ENGINEERING.md) | Auth/MFA, RBAC/grants, hybrid RAG & AI safety specifications |
+| [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [LICENSE](LICENSE) | Release history, contribution workflow & Apache-2.0 license |
