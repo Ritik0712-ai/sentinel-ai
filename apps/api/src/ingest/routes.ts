@@ -162,14 +162,15 @@ export function registerIngestRoutes(app: FastifyInstance, c: Ctx, scoped: Scope
       return svc.rotateCredential(cl, { orgId: p.orgId, userId: p.userId, credentialId: id.data, requestId: req.id });
     }) });
 
-  app.route({ method: "POST", url: `${O}/:orgId/credentials/:id/revoke`, config: { access: "credential.manage" }, handler: async (req, reply) =>
-    scoped(c, req, "credential.manage", async (cl, p, u) => {
+  app.route({ method: "POST", url: `${O}/:orgId/credentials/:id/revoke`, config: { access: "credential.manage" }, handler: async (req, reply) => {
+    await scoped(c, req, "credential.manage", async (cl, p, u) => {
       await sec.requireStepUp(cl, u.id, u.sessionId);
       const id = uuid.safeParse((req.params as { id: string }).id);
       if (!id.success) throw notFound();
       await svc.revokeCredential(cl, { orgId: p.orgId, userId: p.userId, credentialId: id.data, requestId: req.id });
-      return reply.code(204).send();
-    }) });
+    });
+    return reply.code(204).send();
+  } });
 
   // Machine ingress (bearer key scoped to integration/environment)
   let cachedStorageCheck: { mb: number | null; checkedAt: number } = { mb: null, checkedAt: 0 };
