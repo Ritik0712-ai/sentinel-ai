@@ -114,10 +114,10 @@ export function OnboardingGuide({
     let failures = 0;
 
     if (epRes.status === "fulfilled" && epRes.value.ok) {
-      const devices: Array<{ last_seen_at?: string | null; status?: string }> =
+      const devices: Array<{ last_heartbeat_at?: string | null; last_seen_at?: string | null; status?: string }> =
         epRes.value.data?.devices ?? [];
       next.devicesEnrolled = devices.length;
-      next.devicesWithTelemetry = devices.filter((d) => Boolean(d.last_seen_at)).length;
+      next.devicesWithTelemetry = devices.filter((d) => Boolean(d.last_heartbeat_at || d.last_seen_at)).length;
       next.devicesStale = devices.filter(
         (d) => d.status === "offline" || d.status === "stale",
       ).length;
