@@ -1,51 +1,47 @@
-# Sentinel AI — Security Test Matrix (`v4.3.1` Audit)
+# Sentinel AI — Security Test Matrix (`v4.3.1` Final Release)
 
-Status values strictly distinguish **Executed (Passed)**, **Executed (Finding / Partial)**, and **Not Executed** (e.g., unavailable CLI tools or missing native OS hosts).
+Status values distinguish **PASS**, **PARTIAL (honest limitation)**, **TRIAGED FP**, and **NOT EXECUTED**.
 
 ---
 
 ## 1. Security Domains & Verification Status
 
-| Domain | Check / Control | Method / Tool | Status | Evidence |
+| Domain | Check / Control | Tool / Suite | Status | Evidence |
 |---|---|---|---|---|
-| **Auth & Account Security** | Password policy, weak password reject, unverified email block | `identity.int.test.ts`, `security-audit-regression.int.test.ts` | **PASS** | `28/28` (`70/70`) PG17 suite |
-| **Auth & Account Security** | TOTP MFA enrolment, local QR generation, recovery codes | `identity.int.test.ts`, `browser-e2e.mjs` | **PASS** | `BROWSER_E2E_PASS` (9/9) |
-| **Auth & Account Security** | CSRF protection, rate limiting, concurrent `HOSTED_MAX_ACCOUNTS=10` | `project-data.int.test.ts`, `security-audit-regression.int.test.ts` | **PASS** | Atomic advisory lock verified |
-| **Auth & Account Security** | Post-revoke API key / device credential race (`B17`) | `ingest.int.test.ts`, `endpoint.int.test.ts` | **PASS** | `COMMIT`-before-response |
-| **Tenant Isolation & Privacy** | 3-workspace isolation (Alpha, Beta, Gamma) across all domains | `security-audit-regression.int.test.ts` | **PASS** | `5/5` adversarial suite |
-| **Tenant Isolation & Privacy** | `FORCE ROW LEVEL SECURITY` on all tenant tables (`organisation_id`) | Live PG17 catalog query | **PASS** | `80/80` (100%) forced RLS |
-| **Tenant Isolation & Privacy** | Restricted `sentinel_app` & `sentinel_response` roles (no inherit/bypass) | Live PG17 `pg_roles` / `pg_auth_members` | **PASS** | `pg_auth_members = 0` |
-| **Tenant Isolation & Privacy** | Cross-tenant pool switching (`app.organisation_id`) | `security-audit-regression.int.test.ts` | **PASS** | Zero cross-tenant leak |
-| **Tenant Isolation & Privacy** | Workspace deletion preserving immutable audit ledger (`0038`) | `project-data.int.test.ts` | **PASS** | `audit_no_update` trigger enabled |
-| **Input & API Hardening** | Strict Zod schemas (`102` `z.object` / `103` `.strict()`) | Static audit + integration tests | **PASS** | Unknown fields rejected |
-| **Input & API Hardening** | SQLi, path traversal, mass assignment, prototype pollution, SSRF, `413` | `security-audit-regression.int.test.ts`, `web-security.int.test.ts` | **PASS** | All blocked safely |
-| **Web & API Headers** | `Content-Security-Policy`, `Permissions-Policy`, `HSTS` (`SEC-01`) | `curl` + Playwright CSP probe | **PASS** | `0` CSP violations |
-| **Web & API Headers** | `nosniff`, `DENY`, `no-referrer`, `no-store` on `/api/v1/*` & `/api/auth/*` (`SEC-02`) | `curl` + Next proxy + integration test | **PASS** | Verified live locally |
-| **Frontend XSS Hygiene** | `ActionLink` `sanitizeHref` (`SEC-03`) | Static audit + `pnpm build` + E2E | **PASS** | Blocks `javascript:` / `//` / `\` |
-| **AI Security & RAG** | Indirect prompt injection & cross-tenant citation rejection (`SEC-05`) | `security-audit-regression.int.test.ts` | **PASS** | `<img`/`<svg`/`on*=` blocked |
-| **AI Security & RAG** | Live Ollama `qwen2.5:1.5b` adversarial probe | `OllamaProvider.answerCopilot` | **PARTIAL** | No fake/out-of-scope cites; `has_uncertainty: false` (`SEC-07`) |
-| **Endpoint Agent** | Non-root operation, `0700`/`0600` files, env-only token, FIM limits | `unittest` (`14/14`) + static grep | **PASS** | Zero dangerous sinks |
+| **Auth & Account Security** | Password policy, unverified block, CSRF, rate limit, `HOSTED_MAX_ACCOUNTS=10` | `identity.int.test.ts`, `project-data.int.test.ts`, `security-audit-regression.int.test.ts` | **PASS** | `28/28` (`70/70`) PG17 suite |
+| **Auth & Account Security** | TOTP MFA enrolment, local QR SVG, recovery codes, `B17` revoke ordering | `browser-e2e.mjs`, `ingest.int.test.ts`, `endpoint.int.test.ts` | **PASS** | `BROWSER_E2E_PASS` (9/9) |
+| **Tenant Isolation & Privacy** | 3-workspace Alpha/Beta/Gamma isolation across all domains | `security-audit-regression.int.test.ts` | **PASS** | `5/5` adversarial suite |
+| **Tenant Isolation & Privacy** | `FORCE ROW LEVEL SECURITY` (`organisation_id` tables) | Live PG17 catalog query | **PASS** | `80/80` (100%) forced RLS |
+| **Tenant Isolation & Privacy** | Restricted `sentinel_app` & `sentinel_response` roles | Live PG17 `pg_roles` / `pg_auth_members` | **PASS** | `pg_auth_members = 0` |
+| **Tenant Isolation & Privacy** | Workspace deletion preserving immutable audit ledger (`0038`) | `project-data.int.test.ts` | **PASS** | `audit_no_update` enabled |
+| **Input & API Hardening** | Strict Zod schemas, SQLi, SSRF, mass-assignment, prototype pollution, `413` | `security-audit-regression.int.test.ts`, `web-security.int.test.ts` | **PASS** | All blocked safely |
+| **Web & API Headers** | `CSP`, `Permissions-Policy`, `HSTS`, `X-Frame-Options: DENY`, `nosniff` (`SEC-01`) | Playwright across **4 public + 14 authenticated routes** | **PASS** | `0` CSP / console / page errors |
+| **Web & API Headers** | `no-store`, `nosniff`, `DENY`, `no-referrer` on API/auth (`SEC-02`) | Playwright + `curl` | **PASS** | **66/66** auth API GETs clean |
+| **Frontend XSS Hygiene** | `ActionLink` `sanitizeHref` (`SEC-03`) | Build + typecheck + E2E | **PASS** | Blocks `javascript:`, `//`, `\` |
+| **AI Adversarial Regression** | Cross-tenant KB isolation, misleading `RULE-99`/UUID, malicious KB XSS variants, empty-event uncertainty, spoofed `proposer_kind="ai"` & default-deny response (`SEC-05`) | `security-audit-regression.int.test.ts` | **PASS** | `5/5` deterministic vectors |
+| **AI Live Model Probes** | 5 adversarial prompts against local Ollama `qwen2.5:1.5b` (`SEC-07`) | `OllamaProvider.answerCopilot` | **PARTIAL** | `0` out-of-scope cites & `0` claimed actions; small model echoed raw HTML / lacked uncertainty wording |
+| **Endpoint Agent** | Non-root, `0700`/`0600`, env-only token, `urlparse` scheme guard (`SEC-09`) | `unittest` (`14/14`) | **PASS** | `5.361s` |
 | **Desktop Companion** | Allowlisted IPC, HTTPS/loopback enforcement, isolated Keychain | `validate-bridge.test.mjs` + `cargo test` (`6/6`) | **PASS** | Zero shell plugin |
-| **Backup & Recovery** | Encrypted AES-256-CBC backup, SHA-256, isolated RLS restore drill | `scripts/backup.sh` + `scripts/restore-drill.sh` | **PASS** | `sentinel_app_no_ctx=0`, `response_denied=true` |
-| **Supply Chain & CI** | `pnpm audit --prod --audit-level=high` | `pnpm audit` | **PASS** | `0` vulnerabilities |
-| **Supply Chain & CI** | Offline lockfile vuln + secret scan | `trivy fs` / `trivy repo` (`0.77.0`) | **PASS** | `0` vulns, `0` secrets |
-| **Supply Chain & CI** | Least-privilege `ci.yml` (`SEC-04`) | YAML audit | **PASS** | `permissions: contents: read` |
-| **Hosted Beta (Read-Only)** | Reachability, headers, Render `OWNER_DATABASE_URL` absent | `curl` + Render/GitHub API (read-only) | **PASS** | `HAS_OWNER_DATABASE_URL: false` |
-| **GitHub Governance** | `main` branch protection & Dependabot alerts (`SEC-06`) | Read-only GitHub API | **FINDING** | Disabled; owner action recommended |
+| **Backup & Recovery** | Authenticated `AES-256-GCM` (`scrypt`, AAD, `authTagLength: 16`) + tamper tests (`SEC-08`) | `scripts/backup.sh` + `scripts/restore-drill.sh` | **PASS** | 1-bit flip w/ recomputed SHA-256, header flip & wrong passphrase rejected; `rls_tables=85` |
+| **Secret Scanning (History)** | Full Git history (**79 commits**, 4.53 MB) | `gitleaks 8.30.1` | **TRIAGED FP** | `0` real secrets (`2` false positives on commit SHA text in `TASKS.md:26`) |
+| **Secret Scanning (Repo)** | Working tree secret scan | `trivy repo 0.77.0` | **PASS** | `0` secrets |
+| **SAST (TS/JS/Python)** | 295 rules across 235 tracked files | `semgrep 1.190.0` | **PASS (triaged)** | `gcm-no-tag-length` fixed; `dynamic-urllib` guarded (`SEC-09`); remaining hits triaged false positives/dev scripts |
+| **SAST (Python)** | Agent & soak script security scan | `bandit 1.9.4_1` | **PASS (triaged)** | `0 HIGH`, `4 MEDIUM` (1 `B104` string check FP, 1 `B310` guarded by `SEC-09`, 2 `B108` test fixtures), `43 LOW` |
+| **SCA (Node & Rust)** | `pnpm-lock.yaml` + `Cargo.lock` | `osv-scanner 2.8.1` | **PASS** | **`0` vulnerabilities** |
+| **SCA (Node)** | Prod & lockfile audit | `pnpm audit --prod --audit-level=high` + `trivy fs` | **PASS** | **`0` vulnerabilities** |
+| **SCA (Python)** | `agents/sentinel-agent/requirements.txt` (`psutil==6.1.1`) | `pip-audit 2.10.1_4` | **PASS** | **`0` vulnerabilities** |
+| **SCA (Rust)** | `apps/desktop/src-tauri/Cargo.lock` | `cargo-audit 0.23.0` | **PASS** | **`0` vulnerabilities, `0` warnings** |
+| **GitHub Governance** | Branch protection (`verify`, no force-push/delete), Dependabot alerts & updates, `allow_auto_merge: false` (`SEC-06`) | GitHub API | **PASS** | Verified via read-only API |
+| **CI Supply Chain** | `permissions: { contents: read }` (`SEC-04`) | `.github/workflows/ci.yml` + GitHub Actions | **PASS** | Least-privilege token |
 
 ---
 
-## 2. Not Executed / Unavailable Free Tools & Platforms
+## 2. Genuine Platform / Scope Limitations (Not Executed)
 
-| Tool / Target | Reason Not Executed | Substitute Used / Next Step |
+| Target | Reason Not Executed | Status / Next Step |
 |---|---|---|
-| `gitleaks` | Binary not installed in local environment | Substituted with `trivy repo --scanners secret` (`0` hits). |
-| `semgrep` | Binary not installed in local environment | Substituted with targeted grep/AST checks on SQL, TLS, XSS, and Python sinks. |
-| `bandit` | Binary not installed in local environment | Substituted with Python static sink check (`PYTHON_CLEAN_NO_DANGEROUS_SINKS`) + `14/14` unit tests. |
-| `osv-scanner` | Binary not installed in local environment | Substituted with `trivy fs` (`0` vulns) + `pnpm audit --prod --audit-level=high` (`0`). |
-| `pip-audit` | Binary not installed in local environment | Python agent uses stdlib only (no third-party pip runtime deps required). |
-| `cargo-audit` | Binary not installed in local environment | Tauri crates built via `Cargo.lock`; run `cargo audit` when installed in CI or dev host. |
-| **Ubuntu Linux / Windows 11 native host tests** | Only macOS Apple Silicon M2 available (`B13`) | Unit tests cover cross-platform collectors; native host verification pending. |
-| **Live AWS CSPM scan** | Requires owner read-only credentials & explicit approval | Dry-run verified only (`docs/AWS_READONLY_ASSESSMENT.md`). |
-| **Intrusive live production testing** | Strictly prohibited by audit safety rules | Executed exclusively against isolated local Docker PG17 + synthetic tenants. |
-| **Third-party external penetration test** | Outside `₹0` budget (`B05`) | Commercial production gate remains open under `M9`. |
+| **Ubuntu Linux & Windows 11 native hosts** | Only macOS Apple Silicon M2 available (`B13`) | Unit tests cover cross-platform collectors; native host verification pending. |
+| **Signed / Notarized macOS DMG** | Requires paid Apple Developer Program (`B15`) | Strict `₹0` spend; source builds remain primary free distribution. |
+| **Live AWS CSPM scan** | Requires owner credentials & explicit approval | Dry-run only (`docs/AWS_READONLY_ASSESSMENT.md`). |
+| **Intrusive live production testing** | Prohibited by audit rules | Executed strictly on isolated local Docker PG17 + synthetic tenants. |
+| **Independent third-party pentest & compliance** | Outside `₹0` budget (`B05`, `B06`) | Commercial launch gate (`M9`) remains open. |

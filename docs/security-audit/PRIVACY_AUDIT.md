@@ -42,7 +42,7 @@
   - Enrolment tokens passed via `SENTINEL_ENROLL_TOKEN` environment variable (never CLI `argv`), preventing process-listing leaks (`ps aux`).
   - State directories created with `0700`; credential/state files written atomically with `0600`.
   - Desktop credentials stored in OS Keychain with separate per-mode accounts (`device-ingest-token-hosted`, `device-ingest-token-local`).
-- **Encrypted Backups:** `scripts/backup.sh` creates `0700` dir and `0600` AES-256-CBC PBKDF2-encrypted archives with SHA-256 checksums. Verified via `scripts/restore-drill.sh` (temporary `/tmp/sentinel-audit-backup` deleted immediately after verification).
+- **Encrypted Backups:** `scripts/backup.sh` creates `0700` dir and `0600` authenticated **`AES-256-GCM`** archives (`SNT1` header + random 16B salt + 12B IV as AAD + `scryptSync` KDF + explicit 16B GCM auth tag) with SHA-256 sidecar. `scripts/restore-drill.sh` verifies authentication completely to a `0600` temp file before piping to PostgreSQL; 1-bit ciphertext flip (even with recomputed SHA-256), header AAD flip, and wrong passphrase are all rejected. Temp artifacts deleted immediately.
 
 ---
 

@@ -37,6 +37,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -306,6 +307,13 @@ def flush_queue(state_dir: str) -> tuple[int, str, list[dict[str, Any]]]:
         return 0, "not_enrolled", []
     raw_ep = creds["endpoint"].rstrip("/")
     endpoint = raw_ep if raw_ep.endswith("/api/v1/endpoint/ingest") else f"{raw_ep}/api/v1/endpoint/ingest"
+    parsed_ep = urllib.parse.urlparse(endpoint)
+    if parsed_ep.scheme == "https" and parsed_ep.hostname:
+        pass
+    elif parsed_ep.scheme == "http" and parsed_ep.hostname in ("127.0.0.1", "localhost", "::1"):
+        pass
+    else:
+        return 0, "invalid_endpoint_scheme", []
     token = creds["device_token"]
     q = BoundedEventQueue(os.path.join(state_dir, "queue.jsonl"))
     sent_total = 0

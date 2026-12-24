@@ -1,21 +1,9 @@
 # Checkpoint
-- Status: **Sentinel AI `v4.3.1` Security Hardening Audit COMPLETE on `security/v4.3.1-audit-hardening` — awaiting owner approval to merge into `main`, publish `v4.3.1`, and deploy (published tag `v4.3.0` @ `02c7947` unchanged).**
-  - **Findings Remediated (`SEC-01`–`SEC-05`):**
-    - `SEC-01` (Medium): `apps/web/next.config.mjs` — added `Content-Security-Policy`, `Permissions-Policy`, and explicit `Strict-Transport-Security`.
-    - `SEC-02` (Medium): `apps/api/src/app.ts` — added global `onSend` hook enforcing `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and default `Cache-Control: no-store, no-cache, must-revalidate, private` + `Pragma: no-cache` on `/api/v1/*` & `/api/auth/*`.
-    - `SEC-03` (Medium): `apps/web/components/ui/Primitives.tsx` — added `sanitizeHref(raw, external)` to `ActionLink`.
-    - `SEC-04` (Low): `.github/workflows/ci.yml` — added explicit top-level `permissions: { contents: read }`.
-    - `SEC-05` (Medium): `packages/ai/src/investigator.ts` — expanded `UNSAFE_OUTPUT_RE` to block `<img`, `<svg`, `<iframe`, `<object`, `<embed`, inline `on*=`, `vbscript:`, and `data:text/html`.
-  - **Open / Informational (`SEC-06`–`SEC-07`):** GitHub `main` branch protection & Dependabot alerts disabled (`SEC-06`, owner setting); local Ollama `qwen2.5:1.5b` omitted explicit uncertainty phrasing on one live adversarial probe (`SEC-07`).
-  - **Verification Evidence (all executed after fixes on `security/v4.3.1-audit-hardening`):**
-    - `pnpm build && pnpm typecheck && pnpm test` → **PASS** (`6/6` API files `169/169` + `2/2` package files `8/8` = **`177` unit tests**).
-    - `MAIL_PROVIDER=mailpit pnpm --filter @sentinel/api test:int` → **PASS** (**`28/28` test files, `70/70` tests**, `96.19s`, incl. new 3-workspace `security-audit-regression.int.test.ts` `5/5` & `80/80` `FORCE RLS`).
-    - Python agent → **`14/14` PASS** (`4.72s`); Desktop bridge → **`DESKTOP_BRIDGE_VALIDATION_PASS`**; Rust `cargo test` → **`6/6` PASS**.
-    - Live header check + Playwright CSP probe (`/`, `/signin`, `/signup`, `/docs`) → **`0` CSP violations, `0` console errors, `0` page errors**.
-    - Real-browser E2E (`scripts/browser-e2e.mjs`, strict-mode `rejected` selector fixed) → **`BROWSER_E2E_PASS` (`9/9` steps, `0` page errors, `16s`)**.
-    - Encrypted backup (`12,349,024` B) & restore drill → **PASS** (`sentinel_app_no_ctx=0`, `sentinel_response_denied=true`, temp backup deleted).
-    - `pnpm audit --prod --audit-level=high` = **`0`**; offline `trivy fs` = **`0` vulns / `0` secrets**; `trivy repo --scanners secret` = **`0` hits**; live Render `HAS_OWNER_DATABASE_URL: false`.
-  - **Deliverables:** All 7 audit artifacts created under `docs/security-audit/` (6 Markdown + visually inspected 2-page vector PDF `Sentinel-AI_v4.3.1_Executive-Security-Audit.pdf`).
+- Status: **Sentinel AI `v4.3.1` SECURITY HARDENING RELEASE & MAINTENANCE MODE — all 14 release conditions satisfied (`SEC-01`–`SEC-09`, 6/6 free scanners, `AES-256-GCM` backups, 14-route authenticated CSP, GitHub branch protection & Dependabot enabled); published tag `v4.3.0` @ `02c7947` preserved intact.**
+  - **Findings Remediated (`SEC-01`–`SEC-06`, `SEC-08`, `SEC-09`):** CSP/Permissions/HSTS (`SEC-01`), API `onSend` headers + `no-store` (`SEC-02`), `ActionLink` `sanitizeHref` (`SEC-03`), `ci.yml` `permissions: { contents: read }` (`SEC-04`), expanded `UNSAFE_OUTPUT_RE` (`SEC-05`), GitHub `main` branch protection & Dependabot (`SEC-06`, `allow_auto_merge: false`), `AES-256-GCM` authenticated backups w/ `authTagLength: 16` (`SEC-08`), Python `flush_queue` `urllib.parse` scheme/host allowlist (`SEC-09`). `SEC-07` honestly documents local `qwen2.5:1.5b` 5-probe limits.
+  - **6 Free Scanners + Trivy:** `gitleaks 8.30.1` (`0` real secrets in 79 commits, 2 SHA text FPs), `semgrep 1.190.0` (295 rules, triaged & fixed), `bandit 1.9.4_1` (`0 HIGH`, triaged), `osv-scanner 2.8.1` (`0` vulns), `pip-audit 2.10.1_4` (`0` vulns), `cargo-audit 0.23.0` (`0` vulns, `0` warnings), `trivy 0.77.0` (`0` vulns/secrets), `pnpm audit --prod` (`0` vulns).
+  - **Verification:** `177` unit (`169` API + `8` pkg) + `70/70` PG17 (`28/28` files, incl. expanded 5-vector AI adversarial `5/5`) + `14/14` Python + `6/6` Rust + bridge PASS + `9/9` real-browser E2E + **`14/14` authenticated routes & `66/66` APIs** (`AUTH_DASHBOARD_CSP_PASS`, `0` violations) + `AES-256-GCM` tamper rejection PASS (`rls_tables=85`).
+  - **Deliverables:** All 7 audit artifacts under `docs/security-audit/` (incl. visually inspected 2-page PDF) + `docs/releases/v4.3.1/{RELEASE_NOTES.md,manifest.json,SHA256SUMS.txt}`.
 - Previous Status: **Sentinel AI `v4.3.0` FINAL RELEASE & MAINTENANCE MODE — PR #1 merged (`97d7b38`), `vitest 2.1.9 → 4.1.12` (0 Trivy & 0 pnpm audit vulns), portable source-build release ready.**
   - **PR #1 & Portable Docs:** Merged `docs/portable-desktop-installation` (`97d7b38`), removed all machine-specific SSD paths from public docs & `scripts/soak-test-m2.py`, added official `v4.3.0` release badge to `README.md`.
   - **Security Upgrade:** Upgraded `vitest` to `^4.1.0` (`4.1.12`) across all 8 workspaces. `pnpm audit --prod --audit-level=high` = **0**; offline `trivy fs` (`pnpm-lock.yaml`, all severities) = **0** (down from 4 Critical, 1 High, 10 Medium, 1 Low).
