@@ -17,6 +17,7 @@ export function CommandPalette({ orgId, collapsed = false }: { orgId: string; co
     { kind: "page", id: "ai", title: "AI Security Analyst (Copilot)", subtitle: "Ask security questions across your workspace", href: `${base}/copilot` },
     { kind: "page", id: "ov", title: "Security Overview & Posture", subtitle: "KPIs, posture score, and remediation priorities", href: base },
     { kind: "page", id: "ep", title: "Endpoints & Devices", subtitle: "Enrolled hosts, listening ports, FIM, OS config & safe responses", href: `${base}/endpoints` },
+    { kind: "page", id: "doc", title: "Sentinel Security Doctor", subtitle: "Deterministic scored checks & guided remediation", href: `${base}/doctor` },
     { kind: "page", id: "ev", title: "Event Explorer", subtitle: "Inspect and query security telemetry", href: `${base}/events` },
     { kind: "page", id: "ru", title: "Rules & Analytics", subtitle: "22 OWASP/MITRE rules, custom rules & suppressions", href: `${base}/rules` },
     { kind: "page", id: "vu", title: "Vulnerabilities", subtitle: "CVEs, CISA KEVs, SLAs & package upgrades", href: `${base}/vulnerabilities` },

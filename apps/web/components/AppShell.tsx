@@ -25,6 +25,7 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
+  Stethoscope,
   Sun,
   Monitor,
   UserCheck,
@@ -166,6 +167,7 @@ export function AppShell({
       label: "Monitoring & Detection",
       items: [
         { href: `${base}/endpoints`, label: "Endpoints & Devices", icon: <Laptop size={15} /> },
+        { href: `${base}/doctor`, label: "Security Doctor", icon: <Stethoscope size={15} /> },
         { href: `${base}/integrations`, label: "Integrations", icon: <Plug size={15} /> },
         { href: `${base}/events`, label: "Event Explorer", icon: <Activity size={15} /> },
         { href: `${base}/rules`, label: "Rules & Analytics", icon: <Radar size={15} /> },
