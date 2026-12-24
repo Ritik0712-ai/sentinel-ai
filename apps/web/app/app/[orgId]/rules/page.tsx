@@ -3,6 +3,7 @@ import { useEffect, useState, use } from "react";
 import { api, errMsg } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
 import { RuleStudioPanel } from "../../../../components/RuleStudioPanel";
+import { PageHeader, StatusBanner } from "../../../../components/ui/Primitives";
 
 export default function RulesPage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
@@ -45,9 +46,13 @@ export default function RulesPage({ params }: { params: Promise<{ orgId: string 
 
   return (
     <AppShell orgId={orgId}>
-      <h1>Detection Rules &amp; Behavioural Analytics (UEBA)</h1>
-      <p className="mut">22 configurable rules mapped to OWASP API Security Top 10 and MITRE ATT&amp;CK, plus per-application Welford statistical actor baselines (identities are never correlated across apps without mapping).</p>
-      <p role="status" className="okm">{msg}</p><p role="alert" className="err">{err}</p>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Rules & Analytics" }]}
+        title="Detection Rules & Behavioural Analytics (UEBA)"
+        subtitle="22 configurable rules mapped to OWASP API Security Top 10 and MITRE ATT&CK, plus per-application Welford statistical actor baselines (identities are never correlated across apps without mapping)."
+      />
+      {msg && <StatusBanner tone="success" role="status">{msg}</StatusBanner>}
+      {err && <StatusBanner tone="error" role="alert">{err}</StatusBanner>}
       {envs.length > 0 && <div className="card">
         <label htmlFor="envsel">Environment</label>
         <select id="envsel" value={envId} onChange={(e) => { setEnvId(e.target.value); load(e.target.value); }}>

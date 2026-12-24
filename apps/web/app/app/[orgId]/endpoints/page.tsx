@@ -1,8 +1,28 @@
 "use client";
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  AlertTriangle,
+  Gavel,
+  Laptop,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
 import { AppShell } from "../../../../components/AppShell";
 import { api } from "../../../../lib/api";
+import {
+  CodeBlock,
+  EmptyState,
+  LoadingSkeleton,
+  MetricCard,
+  PageHeader,
+  SeverityBadge,
+  StatusBadge,
+  StatusBanner,
+} from "../../../../components/ui/Primitives";
 
 interface EndpointDevice {
   id: string;
@@ -255,36 +275,39 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
 
   return (
     <AppShell orgId={orgId}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Endpoints & Devices</h1>
-          <p className="sub" style={{ margin: "4px 0 0" }}>
-            Local-first endpoint monitoring: listening ports, process snapshots, File Integrity Monitoring, OS security posture, and governed response proposals.
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button className="sec" onClick={checkAvailability}>Check Offline Agents</button>
-          <Link href={`/app/${orgId}/copilot`} className="btn">Ask AI Analyst</Link>
-        </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Endpoints & Devices" }]}
+        title="Endpoints & Devices"
+        subtitle="Local-first endpoint monitoring: listening ports, active TCP connections, process snapshots, File Integrity Monitoring, OS security posture, and governed response proposals."
+        actions={
+          <div className="btn-group">
+            <button type="button" className="sec" onClick={checkAvailability}>
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>Check Offline Agents</span>
+            </button>
+            <Link href={`/app/${orgId}/copilot`} className="btn">
+              <Sparkles size={14} aria-hidden="true" />
+              <span>Ask AI Analyst</span>
+            </Link>
+          </div>
+        }
+      />
+
+      {err && <StatusBanner tone="error" role="alert">{err}</StatusBanner>}
+      {msg && <StatusBanner tone="success" role="status">{msg}</StatusBanner>}
+
+      <div className="kpi-grid">
+        <MetricCard label="Enrolled Devices" value={data?.summary.total_devices ?? 0} icon={<Laptop size={14} />} />
+        <MetricCard label="Active Online" value={data?.summary.active_devices ?? 0} icon={<Wifi size={14} />} tone="accent" />
+        <MetricCard label="Offline / Overdue" value={data?.summary.offline_devices ?? 0} icon={<WifiOff size={14} />} tone={(data?.summary.offline_devices ?? 0) > 0 ? "warn" : "default"} />
+        <MetricCard label="Open Findings" value={data?.summary.open_findings ?? 0} icon={<ShieldAlert size={14} />} />
+        <MetricCard label="High / Critical" value={data?.summary.critical_or_high_findings ?? 0} icon={<AlertTriangle size={14} />} tone={(data?.summary.critical_or_high_findings ?? 0) > 0 ? "high" : "default"} />
+        <MetricCard label="Pending Approvals" value={data?.summary.pending_responses ?? 0} icon={<Gavel size={14} />} />
       </div>
 
-      {err && <div className="card" style={{ borderColor: "#ef4444", marginBottom: 12, color: "#ef4444" }}>{err}</div>}
-      {msg && <div className="card" style={{ borderColor: "#14b8a6", marginBottom: 12 }}>{msg}</div>}
-
-      {/* KPI Strip */}
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 16 }}>
-        <div className="card"><div className="sub">Enrolled Devices</div><div style={{ fontSize: 26, fontWeight: 700 }}>{data?.summary.total_devices ?? 0}</div></div>
-        <div className="card"><div className="sub">Active Online</div><div style={{ fontSize: 26, fontWeight: 700, color: "#14b8a6" }}>{data?.summary.active_devices ?? 0}</div></div>
-        <div className="card"><div className="sub">Offline / Overdue</div><div style={{ fontSize: 26, fontWeight: 700 }}>{data?.summary.offline_devices ?? 0}</div></div>
-        <div className="card"><div className="sub">Open Findings</div><div style={{ fontSize: 26, fontWeight: 700 }}>{data?.summary.open_findings ?? 0}</div></div>
-        <div className="card"><div className="sub">High / Critical</div><div style={{ fontSize: 26, fontWeight: 700, color: "#f97316" }}>{data?.summary.critical_or_high_findings ?? 0}</div></div>
-        <div className="card"><div className="sub">Pending Approvals</div><div style={{ fontSize: 26, fontWeight: 700 }}>{data?.summary.pending_responses ?? 0}</div></div>
-      </div>
-
-      {/* Tabs */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+      <div className="tabs" role="tablist" aria-label="Endpoint security sections">
         {(["devices", "findings", "network", "processes", "software", "responses", "events"] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? "" : "sec"} onClick={() => setTab(t)}>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} className={`tab-btn${tab === t ? " active" : ""}`} onClick={() => setTab(t)}>
             {t === "devices" ? `Devices (${data?.devices.length ?? 0})` :
              t === "findings" ? `Findings (${data?.findings.length ?? 0})` :
              t === "network" ? `Ports & Connections (${(data?.latest_ports?.length ?? 0)}/${(data?.latest_connections?.length ?? 0)})` :
@@ -297,25 +320,23 @@ export default function EndpointsPage({ params }: { params: Promise<{ orgId: str
       </div>
 
       {mintedCred && (
-        <div className="card" style={{ borderColor: "#14b8a6", marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>One-Time Device Credential — {mintedCred.hostname}</h3>
-          <p className="sub">Save this credential now; it is scoped strictly to <code>device:ingest</code> for this device and will not be shown again.</p>
-          <pre style={{ overflowX: "auto", padding: 12, borderRadius: 8, background: "rgba(0,0,0,0.25)", fontSize: 12 }}>
-{`python3 agents/sentinel-agent/sentinel_agent.py enroll \\
-  --api-url ${data?.ingest_endpoint ?? "http://127.0.0.1:4000/api/v1/endpoint/ingest"} \\
-  --device-id ${mintedCred.deviceId} \\
-  --token ${mintedCred.raw_key}
-
-python3 agents/sentinel-agent/sentinel_agent.py once`}
-          </pre>
-          <button className="sec" onClick={() => setMintedCred(null)}>Dismiss Secret</button>
+        <div className="card" style={{ borderColor: "var(--acc-border)", marginBottom: 16 }}>
+          <div className="card-title-row">
+            <h3>One-Time Device Credential — {mintedCred.hostname}</h3>
+            <button type="button" className="sec btn-sm" onClick={() => setMintedCred(null)}>Dismiss Secret</button>
+          </div>
+          <p className="sub" style={{ marginBottom: 8 }}>Save this credential now; it is scoped strictly to <code>device:ingest</code> for this device and will not be shown again.</p>
+          <CodeBlock
+            label="Native Agent Enrollment Commands"
+            code={`python3 agents/sentinel-agent/sentinel_agent.py enroll \\\n  --api-url ${data?.ingest_endpoint ?? "http://127.0.0.1:4000/api/v1/endpoint/ingest"} \\\n  --device-id ${mintedCred.deviceId} \\\n  --token ${mintedCred.raw_key}\n\npython3 agents/sentinel-agent/sentinel_agent.py once`}
+          />
         </div>
       )}
 
       {loading && !data ? (
-        <div className="card">Loading endpoint telemetry...</div>
+        <LoadingSkeleton variant="page" />
       ) : tab === "devices" ? (
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+        <div className="grid2">
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Enroll Authorized Device</h2>
             <p className="sub">Only enroll personal machines, development laptops, or servers you own or are explicitly authorized to monitor.</p>
@@ -430,7 +451,7 @@ python3 agents/sentinel-agent/sentinel_agent.py once`}
           )}
         </div>
       ) : tab === "network" ? (
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+        <div className="grid2">
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Listening Ports ({data?.latest_ports?.length ?? 0})</h2>
             <p className="sub">Observed listening sockets from the latest agent snapshot. An open port is not automatically a vulnerability.</p>
@@ -501,7 +522,7 @@ python3 agents/sentinel-agent/sentinel_agent.py once`}
           )}
         </div>
       ) : tab === "responses" ? (
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+        <div className="grid2">
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Propose Governed Endpoint Action</h2>
             <p className="sub">

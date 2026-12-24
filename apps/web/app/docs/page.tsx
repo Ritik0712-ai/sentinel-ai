@@ -22,11 +22,23 @@ export default function DocsPage() {
             Requirements: Node.js 22+, pnpm 12+, Docker Compose (PostgreSQL 17 + pgvector; Mailpit optional for automated test suites), authenticated Gmail SMTP (TLS 465 App Password in `.env`), and local Ollama (`qwen2.5:1.5b` and `all-minilm`).
           </p>
           <div className="md-code">
-            <pre style={{ margin: 0 }}>{`./scripts/local-up.sh
+            <pre style={{ margin: 0 }}>{`./scripts/install-local.sh
+./scripts/sentinel-local.sh start   # API :4000 & Web :3000
 OLLAMA_HOST=127.0.0.1:11434 ollama serve
-ollama pull qwen2.5:1.5b && ollama pull all-minilm
-pnpm dev:api   # http://127.0.0.1:4000
-pnpm dev:web   # http://localhost:3000`}</pre>
+ollama pull qwen2.5:1.5b && ollama pull all-minilm`}</pre>
+          </div>
+        </section>
+
+        <section className="lp-panel" id="endpoint" style={{ marginBottom: 20 }}>
+          <h2 style={{ marginTop: 0 }}>1b. Local-First Endpoint Agent (v3.0)</h2>
+          <p style={{ color: "var(--mut)", margin: 0 }}>
+            Run the non-root native Python agent (<code>agents/sentinel-agent/sentinel_agent.py</code>) directly on your host to collect hardware inventory, listening ports, active ESTABLISHED TCP connections, periodic process snapshots, OS security checks, Homebrew software inventory, and authorized-path SHA-256 FIM.
+          </p>
+          <div className="md-code">
+            <pre style={{ margin: 0 }}>{`python3 agents/sentinel-agent/sentinel_agent.py enroll \\
+  --api-url http://127.0.0.1:3000/api/v1/endpoint/ingest \\
+  --device-id <DEVICE_ID> --token <SNT_DEV_TOKEN>
+python3 agents/sentinel-agent/sentinel_agent.py once`}</pre>
           </div>
         </section>
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "../../../../components/AppShell";
 import { api } from "../../../../lib/api";
+import { PageHeader, StatusBanner } from "../../../../components/ui/Primitives";
 
 interface DlpPolicy {
   id: string; application_id: string; application_name: string; name: string; enabled: boolean;
@@ -82,12 +83,13 @@ export default function DlpPage() {
 
   return (
     <AppShell orgId={orgId} orgName={org?.name} role={org?.role}>
-      <h1 style={{ marginTop: 0 }}>Data Protection (Application-Level DLP)</h1>
-      <p className="muted">
-        Metadata-only Data Loss Prevention monitoring bulk downloads, unusual public file sharing, excessive exports, and destructive deletions without ever inspecting or storing private file contents.
-      </p>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Data Protection (DLP)" }]}
+        title="Data Protection (Application-Level DLP)"
+        subtitle="Metadata-only Data Loss Prevention monitoring bulk downloads, unusual public file sharing, excessive exports, and destructive deletions without ever inspecting or storing private file contents."
+      />
 
-      {msg && <div className="card" style={{ marginBottom: 16, borderColor: "#0ea5e9" }}>{msg}</div>}
+      {msg && <StatusBanner tone="info" role="status">{msg}</StatusBanner>}
 
       <div className="grid2" style={{ marginBottom: 16 }}>
         <div className="card">

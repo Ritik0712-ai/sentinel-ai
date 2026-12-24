@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "../../../../components/AppShell";
+import { ActionLink, StatusBadge } from "../../../../components/ui/Primitives";
 import { api } from "../../../../lib/api";
 
 interface ThreatEntry {
@@ -68,7 +69,7 @@ export default function ThreatIntelPage() {
         <button onClick={refreshKev} disabled={busy}>{busy ? "Syncing..." : "Sync CISA KEV & Enrich"}</button>
       </div>
 
-      {msg && <div className="card" style={{ marginBottom: 16, borderColor: "#0ea5e9" }}>{msg}</div>}
+      {msg && <div className="banner banner-info" role="status">{msg}</div>}
 
       <div className="grid3" style={{ marginBottom: 16 }}>
         {sources.map((s) => (
@@ -86,7 +87,7 @@ export default function ThreatIntelPage() {
       </div>
 
       {matched.length > 0 && (
-        <div className="card" style={{ marginBottom: 16, borderColor: "#f43f5e" }}>
+        <div className="card" style={{ marginBottom: 16, borderColor: "var(--crit-border)" }}>
           <h3>Workspace Vulnerabilities Matching CISA KEV</h3>
           <table className="table">
             <thead><tr><th>Advisory</th><th>Finding</th><th>Component</th><th>Repository</th><th>Status</th></tr></thead>
@@ -120,9 +121,9 @@ export default function ThreatIntelPage() {
           <tbody>
             {entries.map((e) => (
               <tr key={e.id}>
-                <td><span className="badge">{e.source}</span></td>
-                <td>{e.reference_url ? <a href={e.reference_url} target="_blank" rel="noreferrer">{e.external_id}</a> : e.external_id}</td>
-                <td><strong>{e.title}</strong>{e.description && <div className="muted" style={{ fontSize: 12 }}>{e.description}</div>}</td>
+                <td><StatusBadge status={e.source} /></td>
+                <td>{e.reference_url ? <ActionLink href={e.reference_url} external>{e.external_id}</ActionLink> : <code>{e.external_id}</code>}</td>
+                <td><strong>{e.title}</strong>{e.description && <div className="sub" style={{ fontSize: 12 }}>{e.description}</div>}</td>
                 <td>{e.affected_product ?? "—"}</td>
               </tr>
             ))}

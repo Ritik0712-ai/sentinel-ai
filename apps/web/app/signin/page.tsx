@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { api, errCode, errMsg } from "../../lib/api";
 import { OtpSixDigitInput } from "../../components/TotpControls";
+import { AuthShell } from "../../components/ui/AuthShell";
 
 export default function SignIn() {
   const [email, setEmail] = useState("");
@@ -154,9 +155,35 @@ export default function SignIn() {
   }
 
   return (
-    <main style={{ maxWidth: 520 }}>
-      <h1>{mfa ? "Two-factor verification" : "Sign in"}</h1>
-      <form className="card" onSubmit={submit} style={{ padding: 20 }}>
+    <AuthShell
+      title={mfa ? "Two-factor verification" : "Sign in"}
+      subtitle={
+        mfa
+          ? "Complete second-factor verification to access your account."
+          : "Sign in to your Sentinel AI security workspace."
+      }
+      footer={
+        !mfa ? (
+          <>
+            <Link href="/reset" className="action-link">Forgot password?</Link>
+            <span aria-hidden="true" style={{ color: "var(--line-strong)" }}>•</span>
+            <Link href="/signup" className="action-link">Create account</Link>
+            <span aria-hidden="true" style={{ color: "var(--line-strong)" }}>•</span>
+            <button
+              type="button"
+              className="ghost btn-sm"
+              onClick={() => {
+                setShowResend((v) => !v);
+                if (!resendEmail && email) setResendEmail(email);
+              }}
+            >
+              Resend verification email
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      <form onSubmit={submit}>
         {!mfa ? (
           <>
             <label htmlFor="email">Email</label>
@@ -285,42 +312,27 @@ export default function SignIn() {
         </div>
       </form>
 
-      {!mfa && (
-        <p style={{ marginTop: 12 }}>
-          <Link href="/reset">Forgot password?</Link> · <Link href="/signup">Create account</Link> ·{" "}
-          <button
-            type="button"
-            className="sec"
-            style={{ padding: "4px 10px", minHeight: 30, fontSize: 13, marginTop: 0 }}
-            onClick={() => {
-              setShowResend((v) => !v);
-              if (!resendEmail && email) setResendEmail(email);
-            }}
-          >
-            Resend verification email
-          </button>
-        </p>
-      )}
-
       {showResend && !mfa && (
-        <form className="card" onSubmit={submitResend} style={{ marginTop: 12 }}>
-          <h2 style={{ marginTop: 0, fontSize: 16 }}>Resend verification email</h2>
-          <p className="mut" style={{ fontSize: 13.5, marginTop: 0 }}>
+        <form onSubmit={submitResend} style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
+          <h2 style={{ marginTop: 0, fontSize: 15 }}>Resend verification email</h2>
+          <p className="sub" style={{ marginBottom: 10 }}>
             Registered earlier while offline or missed your confirmation email? Enter your email address to receive a fresh verification link in your inbox.
           </p>
-          <label htmlFor="resend-email">Account email</label>
-          <input
-            id="resend-email"
-            name="resend_email"
-            type="email"
-            required
-            autoComplete="email"
-            value={resendEmail}
-            onChange={(e) => setResendEmail(e.target.value)}
-          />
-          <button disabled={resendBusy}>{resendBusy ? "Sending…" : "Send fresh verification link"}</button>
+          <div className="field">
+            <label htmlFor="resend-email">Account email</label>
+            <input
+              id="resend-email"
+              name="resend_email"
+              type="email"
+              required
+              autoComplete="email"
+              value={resendEmail}
+              onChange={(e) => setResendEmail(e.target.value)}
+            />
+          </div>
+          <button disabled={resendBusy} style={{ width: "100%" }}>{resendBusy ? "Sending…" : "Send fresh verification link"}</button>
         </form>
       )}
-    </main>
+    </AuthShell>
   );
 }

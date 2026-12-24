@@ -163,8 +163,14 @@ export default function ReportsPage({ params }: { params: Promise<{ orgId: strin
           <thead><tr><th>Kind</th><th>Status</th><th>Expires</th><th>Download</th></tr></thead>
           <tbody>{reports.map((report) => <tr key={report.id}>
             <td>{report.kind.replaceAll("_", " ")}</td><td>{report.status}</td><td>{new Date(report.expires_at).toLocaleDateString()}</td>
-            <td><a href={`${base}/reports/${report.id}/download`} download={`sentinel-${report.id}.json`}>JSON</a>
-              {report.kind === "incident_summary" && <> · <a href={`${base}/reports/${report.id}/pdf`}>PDF</a></>}</td>
+            <td>
+              <div className="btn-group">
+                <a className="btn btn-sec btn-sm" href={`${base}/reports/${report.id}/download`} download={`sentinel-${report.id}.json`}>JSON</a>
+                {report.kind === "incident_summary" && (
+                  <a className="btn btn-sec btn-sm" href={`${base}/reports/${report.id}/pdf`}>PDF</a>
+                )}
+              </div>
+            </td>
           </tr>)}</tbody>
         </table>}
       </section>

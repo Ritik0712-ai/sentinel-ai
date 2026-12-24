@@ -2,8 +2,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { Activity, AlertTriangle, Bell, ShieldAlert, Sparkles } from "lucide-react";
 import { AppShell } from "../../../../../components/AppShell";
 import { api } from "../../../../../lib/api";
+import {
+  EmptyState,
+  LoadingSkeleton,
+  MetricCard,
+  PageHeader,
+  SeverityBadge,
+} from "../../../../../components/ui/Primitives";
 
 export default function ActorProfilePage() {
   const { orgId, actorId } = useParams<{ orgId: string; actorId: string }>();
@@ -23,35 +31,48 @@ export default function ActorProfilePage() {
 
   return (
     <AppShell orgId={orgId} orgName={org?.name} role={org?.role}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Actor Risk Profile: <code>{decoded}</code></h1>
-          <p className="muted" style={{ margin: "4px 0 0" }}>
-            Unified pseudonymous entity timeline across events, UEBA baselines, alerts, and correlated incidents.
-          </p>
-        </div>
-        <Link href={`/app/${orgId}/copilot`} className="cite-pill" style={{ textDecoration: "none", padding: "8px 14px" }}>
-          ✦ Ask AI About This Actor
-        </Link>
-      </div>
+      <PageHeader
+        breadcrumbs={[
+          { label: "Overview", href: `/app/${orgId}` },
+          { label: "Events", href: `/app/${orgId}/events` },
+          { label: decoded },
+        ]}
+        title={<>Actor Risk Profile: <code>{decoded}</code></>}
+        subtitle="Unified pseudonymous entity timeline across events, UEBA baselines, alerts, and correlated incidents."
+        actions={
+          <Link href={`/app/${orgId}/copilot`} className="btn btn-sec">
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Ask AI About This Actor</span>
+          </Link>
+        }
+      />
 
-      {!data ? <p className="muted">Loading actor profile…</p> : (
+      {!data ? <LoadingSkeleton variant="page" /> : (
         <>
-          <div className="grid4" style={{ marginBottom: 16 }}>
-            <div className="card"><div className="muted">Risk Level</div><div style={{ fontSize: 24, fontWeight: 700, textTransform: "uppercase" }}>{data.risk_level}</div></div>
-            <div className="card"><div className="muted">Recent Events</div><div style={{ fontSize: 24, fontWeight: 700 }}>{data.event_count}</div></div>
-            <div className="card"><div className="muted">Alerts</div><div style={{ fontSize: 24, fontWeight: 700 }}>{data.alert_count}</div></div>
-            <div className="card"><div className="muted">Incidents</div><div style={{ fontSize: 24, fontWeight: 700 }}>{data.incident_count}</div></div>
+          <div className="kpi-grid">
+            <MetricCard label="Risk Level" value={String(data.risk_level ?? "unknown").toUpperCase()} icon={<ShieldAlert size={14} />} tone={data.risk_level === "critical" ? "crit" : data.risk_level === "high" ? "high" : "default"} />
+            <MetricCard label="Recent Events" value={data.event_count} icon={<Activity size={14} />} />
+            <MetricCard label="Alerts" value={data.alert_count} icon={<Bell size={14} />} tone={data.alert_count > 0 ? "warn" : "default"} />
+            <MetricCard label="Incidents" value={data.incident_count} icon={<AlertTriangle size={14} />} tone={data.incident_count > 0 ? "high" : "default"} />
           </div>
 
           <div className="grid2" style={{ marginBottom: 16 }}>
             <div className="card">
               <h3>Correlated Incidents ({data.incidents?.length ?? 0})</h3>
-              {data.incidents?.length ? data.incidents.map((i: any) => (
-                <div key={i.id} style={{ borderTop: "1px solid var(--border)", padding: "8px 0" }}>
-                  <span className="badge">{i.severity}</span> <Link href={`/app/${orgId}/incidents/${i.id}`}><strong>{i.title}</strong></Link>
+              {data.incidents?.length ? (
+                <div className="col" style={{ gap: 6 }}>
+                  {data.incidents.map((i: any) => (
+                    <div key={i.id} className="remediation-row" style={{ padding: "8px 12px" }}>
+                      <SeverityBadge severity={i.severity} />
+                      <Link href={`/app/${orgId}/incidents/${i.id}`} className="table-link" style={{ flex: 1 }}>
+                        {i.title}
+                      </Link>
+                    </div>
+                  ))}
                 </div>
-              )) : <p className="muted">No incidents correlated to this actor.</p>}
+              ) : (
+                <EmptyState title="No correlated incidents" />
+              )}
             </div>
 
             <div className="card">

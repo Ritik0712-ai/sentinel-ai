@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
   CheckCircle2,
   Clock,
   KeyRound,
@@ -393,18 +394,25 @@ export default function Security() {
   const isEnabled = Boolean(mfaStatus?.enabled);
 
   return (
-    <main style={{ maxWidth: 920 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
-        <Link href="/app" style={{ fontSize: 14, textDecoration: "none", fontWeight: 600 }}>
-          ← Back to Workspaces
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <header className="standalone-topbar">
+        <Link href="/app" className="brand-mark">
+          <span className="brand-icon" aria-hidden="true">
+            <Shield size={16} />
+          </span>
+          <span className="brand-text">Sentinel AI</span>
         </Link>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {mfaStatus?.email && <span className="badge">{mfaStatus.email}</span>}
-          <ThemeToggle />
+        <div className="btn-group">
+          {mfaStatus?.email && <span className="badge badge-neutral">{mfaStatus.email}</span>}
+          <ThemeToggle compact />
+          <Link href="/app" className="btn btn-sec btn-sm">
+            <ArrowLeft size={14} aria-hidden="true" />
+            <span>Back to Workspaces</span>
+          </Link>
         </div>
-      </div>
-
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+      </header>
+      <main style={{ width: "100%", maxWidth: 960 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
         <div>
           <h1 style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Shield size={26} style={{ color: "var(--acc)" }} />
@@ -997,6 +1005,7 @@ export default function Security() {
           </button>
         )}
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

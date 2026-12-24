@@ -2,8 +2,10 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../../lib/api";
+import { Sparkles } from "lucide-react";
 import { AppShell } from "../../../../components/AppShell";
 import { WebhookChannelsPanel } from "../../../../components/WebhookChannelsPanel";
+import { PageHeader, StatusBadge, StatusBanner } from "../../../../components/ui/Primitives";
 
 export default function ResponsesPage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
@@ -41,13 +43,22 @@ export default function ResponsesPage({ params }: { params: Promise<{ orgId: str
 
   return (
     <AppShell orgId={orgId}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <h1>Responses, Policies &amp; Freeze</h1>
-        <Link href={`/app/${orgId}/copilot?prompt=${encodeURIComponent("What immediate containment actions should I consider under our response policy?")}`} className="cite-pill" style={{ textDecoration: "none" }}>
-          ✦ Ask AI for containment guidance
-        </Link>
-      </div>
-      <p role="status" className="okm">{msg}</p><p role="alert" className="err">{err}</p>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Response Centre" }]}
+        title="Responses, Policies & Freeze"
+        subtitle="Human-governed SOAR policies, emergency automation freeze, and outbound alert webhooks."
+        actions={
+          <Link
+            href={`/app/${orgId}/copilot?prompt=${encodeURIComponent("What immediate containment actions should I consider under our response policy?")}`}
+            className="btn btn-sec"
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Ask AI for containment guidance</span>
+          </Link>
+        }
+      />
+      {msg && <StatusBanner tone="success" role="status">{msg}</StatusBanner>}
+      {err && <StatusBanner tone="error" role="alert">{err}</StatusBanner>}
       <div className="card row">
         <div><label htmlFor="su">Authenticator code (required for approve / freeze)</label><input id="su" value={totp} onChange={(e) => setTotp(e.target.value)} inputMode="numeric" placeholder="123456" /></div>
         <button className="sec" onClick={() => freeze(true)}>Freeze automation</button>
@@ -56,7 +67,7 @@ export default function ResponsesPage({ params }: { params: Promise<{ orgId: str
       <h2>Active Security Policies</h2>
       <div className="card">
         <table><thead><tr><th>Name</th><th>Status</th><th>Version</th><th>Allowed Actions</th></tr></thead><tbody>
-          {policies.map((p) => <tr key={p.id}><td>{p.name}</td><td><span className="badge">{p.status}</span></td><td>{p.current_version}</td><td><code>{(p.allowed_actions ?? []).join(", ")}</code></td></tr>)}
+          {policies.map((p) => <tr key={p.id}><td><strong>{p.name}</strong></td><td><StatusBadge status={p.status} /></td><td>{p.current_version}</td><td><code>{(p.allowed_actions ?? []).join(", ")}</code></td></tr>)}
         </tbody></table>
       </div>
       <h2>Response Proposals</h2>

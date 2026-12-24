@@ -1,8 +1,15 @@
 "use client";
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
+import { Activity, Sparkles } from "lucide-react";
 import { api } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
+import {
+  ActionLink,
+  EmptyState,
+  PageHeader,
+  StatusBadge,
+} from "../../../../components/ui/Primitives";
 
 export default function EventsPage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
@@ -36,49 +43,79 @@ export default function EventsPage({ params }: { params: Promise<{ orgId: string
 
   return (
     <AppShell orgId={orgId}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <h1>Event Explorer</h1>
-        <Link href={`/app/${orgId}/copilot?prompt=${encodeURIComponent("What suspicious telemetry or authentication anomalies occurred recently?")}`} className="cite-pill" style={{ textDecoration: "none" }}>
-          ✦ Analyse events with AI
-        </Link>
-      </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Event Explorer" }]}
+        title="Event Explorer"
+        subtitle="Inspect ingested application security telemetry using natural-language typed filters or instant text filtering."
+        actions={
+          <Link
+            href={`/app/${orgId}/copilot?prompt=${encodeURIComponent("What suspicious telemetry or authentication anomalies occurred recently?")}`}
+            className="btn btn-sec"
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Analyse events with AI</span>
+          </Link>
+        }
+      />
 
       <div className="card">
-        <form onSubmit={runNlQuery} className="row" style={{ gap: 8, marginBottom: 10 }}>
-          <input
-            value={nlQuery}
-            onChange={(e) => setNlQuery(e.target.value)}
-            placeholder="Ask in plain English (e.g. 'Show failed logins and 403s on admin routes in the last 48 hours')"
-          />
-          <button type="submit">Run Typed Query</button>
-          {nlResults && <button type="button" className="sec" onClick={() => { setNlResults(null); setNlExplanation(""); setNlQuery(""); }}>Clear</button>}
+        <form onSubmit={runNlQuery} className="row" style={{ marginBottom: 12 }}>
+          <div style={{ flex: "1 1 320px" }}>
+            <label htmlFor="nlquery">Natural-language query (read-only typed filter)</label>
+            <input
+              id="nlquery"
+              value={nlQuery}
+              onChange={(e) => setNlQuery(e.target.value)}
+              placeholder="e.g. 'Show failed logins and 403s on admin routes in the last 48 hours'"
+            />
+          </div>
+          <div className="btn-group">
+            <button type="submit">Run Typed Query</button>
+            {nlResults && (
+              <button
+                type="button"
+                className="sec"
+                onClick={() => { setNlResults(null); setNlExplanation(""); setNlQuery(""); }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </form>
-        {nlExplanation && <p className="muted" style={{ fontSize: 12, margin: "0 0 8px" }}><code>{nlExplanation}</code></p>}
-        <label htmlFor="efilt">Quick text filter by type or actor</label>
-        <input id="efilt" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="e.g. authentication.failure or usr_" />
+        {nlExplanation && <p className="sub" style={{ marginBottom: 10 }}><code>{nlExplanation}</code></p>}
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label htmlFor="efilt">Quick text filter by type or actor</label>
+          <input id="efilt" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="e.g. authentication.failure or usr_" />
+        </div>
       </div>
 
       <div className="card">
-        {filtered.length === 0 ? <p>No matching events.</p> : (
-          <table>
-            <thead><tr><th>Event ID</th><th>Type</th><th>Outcome</th><th>Actor</th><th>Resource</th><th>Time</th></tr></thead>
-            <tbody>
-              {filtered.map((e) => (
-                <tr key={e.id}>
-                  <td><code>{e.external_event_id ?? e.id.slice(0, 8)}</code></td>
-                  <td><code>{e.event_type}</code></td>
-                  <td><span className="badge">{e.outcome}</span></td>
-                  <td>
-                    {e.actor_id ? (
-                      <Link href={`/app/${orgId}/actors/${encodeURIComponent(e.actor_id)}`}><code>{e.actor_id}</code></Link>
-                    ) : "—"}
-                  </td>
-                  <td><code>{e.resource_id ?? "—"}</code></td>
-                  <td style={{ fontSize: 12 }}>{new Date(e.received_at ?? e.occurred_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {filtered.length === 0 ? (
+          <EmptyState icon={<Activity size={18} />} title="No matching events" description="Try broadening your filter or ingest telemetry from an integration." />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Event ID</th><th>Type</th><th>Outcome</th><th>Actor</th><th>Resource</th><th>Time</th></tr></thead>
+              <tbody>
+                {filtered.map((e) => (
+                  <tr key={e.id}>
+                    <td><code>{e.external_event_id ?? e.id.slice(0, 8)}</code></td>
+                    <td><code>{e.event_type}</code></td>
+                    <td><StatusBadge status={e.outcome} /></td>
+                    <td>
+                      {e.actor_id ? (
+                        <ActionLink href={`/app/${orgId}/actors/${encodeURIComponent(e.actor_id)}`}>
+                          <code>{e.actor_id}</code>
+                        </ActionLink>
+                      ) : "—"}
+                    </td>
+                    <td><code>{e.resource_id ?? "—"}</code></td>
+                    <td className="sub" style={{ fontSize: 12 }}>{new Date(e.received_at ?? e.occurred_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </AppShell>

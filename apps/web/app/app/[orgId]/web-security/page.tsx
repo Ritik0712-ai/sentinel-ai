@@ -3,6 +3,12 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "../../../../components/AppShell";
 import { api } from "../../../../lib/api";
+import {
+  PageHeader,
+  SeverityBadge,
+  StatusBadge,
+  StatusBanner,
+} from "../../../../components/ui/Primitives";
 
 interface AssetApp {
   id: string; name: string; criticality: string; env_count: number; integration_count: number;
@@ -83,35 +89,37 @@ export default function WebSecurityPage() {
 
   return (
     <AppShell orgId={orgId} orgName={org?.name} role={org?.role}>
-      <h1 style={{ marginTop: 0 }}>Web Security &amp; Asset Inventory</h1>
-      <p className="muted">
-        Unified asset coverage across applications, repositories, telemetry integrations, and ownership-verified HTTPS/header security audits.
-        SSRF protection blocks all private/internal addresses; only non-intrusive passive checks are performed.
-      </p>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Web Security & Assets" }]}
+        title="Web Security & Asset Inventory"
+        subtitle="Unified asset coverage across applications, repositories, telemetry integrations, and ownership-verified HTTPS/header security audits. SSRF protection blocks all private/internal addresses; only non-intrusive passive checks are performed."
+      />
 
-      {msg && <div className="card" style={{ marginBottom: 16, borderColor: "#0ea5e9" }}>{msg}</div>}
+      {msg && <StatusBanner tone="info" role="status">{msg}</StatusBanner>}
 
-      <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card">
         <h3>Central Asset Inventory ({assets.length} Applications)</h3>
-        <table className="table">
-          <thead>
-            <tr><th>Application</th><th>Criticality</th><th>Envs</th><th>Telemetry</th><th>Repos</th><th>Web Domains</th><th>Open Incidents</th><th>Open Vulns</th></tr>
-          </thead>
-          <tbody>
-            {assets.map((a) => (
-              <tr key={a.id}>
-                <td><strong>{a.name}</strong></td>
-                <td><span className="badge">{a.criticality}</span></td>
-                <td>{a.env_count}</td>
-                <td>{a.integration_count > 0 ? `${a.integration_count} active` : <span className="muted">Gap</span>}</td>
-                <td>{a.repo_count}</td>
-                <td>{a.domain_count}</td>
-                <td>{a.open_incidents}</td>
-                <td>{a.open_vulns}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Application</th><th>Criticality</th><th>Envs</th><th>Telemetry</th><th>Repos</th><th>Web Domains</th><th>Open Incidents</th><th>Open Vulns</th></tr>
+            </thead>
+            <tbody>
+              {assets.map((a) => (
+                <tr key={a.id}>
+                  <td><strong>{a.name}</strong></td>
+                  <td><SeverityBadge severity={a.criticality} /></td>
+                  <td>{a.env_count}</td>
+                  <td>{a.integration_count > 0 ? <StatusBadge status="active" label={`${a.integration_count} active`} /> : <StatusBadge status="warning" label="Gap" />}</td>
+                  <td>{a.repo_count}</td>
+                  <td>{a.domain_count}</td>
+                  <td>{a.open_incidents}</td>
+                  <td>{a.open_vulns}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="grid2" style={{ marginBottom: 16 }}>

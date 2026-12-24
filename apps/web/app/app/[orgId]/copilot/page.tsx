@@ -2,6 +2,7 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../../lib/api";
+import { ActionLink } from "../../../../components/ui/Primitives";
 import { AppShell } from "../../../../components/AppShell";
 import { CopilotMarkdown, type CitationRef } from "../../../../components/CopilotMarkdown";
 
@@ -454,7 +455,7 @@ export default function CopilotPage({ params }: { params: Promise<{ orgId: strin
                       <div style={{ fontSize: 12, color: "var(--mut)", marginBottom: 4 }}>Policy-Controlled Next Steps:</div>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {m.recommended_actions!.map((act, ai) => (
-                          <Link key={ai} href={act.href} className="cite-pill" style={{ textDecoration: "none" }}>
+                          <Link key={ai} href={act.href} className="cite-pill">
                             → {act.label}
                           </Link>
                         ))}
@@ -548,7 +549,9 @@ export default function CopilotPage({ params }: { params: Promise<{ orgId: strin
                   <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{JSON.stringify(inspected.detail.record, null, 2)}</pre>
                 </div>
                 <p>
-                  <Link href={inspected.detail.href ?? inspected.cite.href}>Open in {inspected.cite.kind} view →</Link>
+                  <ActionLink href={inspected.detail.href ?? inspected.cite.href}>
+                    Open in {inspected.cite.kind} view
+                  </ActionLink>
                 </p>
               </>
             )}

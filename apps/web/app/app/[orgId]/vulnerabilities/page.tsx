@@ -1,8 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { Bug, CheckCircle2, Clock, ShieldAlert } from "lucide-react";
 import { AppShell } from "../../../../components/AppShell";
 import { api } from "../../../../lib/api";
+import {
+  CodeBlock,
+  MetricCard,
+  PageHeader,
+  StatusBanner,
+} from "../../../../components/ui/Primitives";
 
 interface Repo {
   id: string; application_id: string; application_name: string; name: string; provider: string;
@@ -120,61 +127,60 @@ export default function VulnerabilitiesPage() {
 
   return (
     <AppShell orgId={orgId} orgName={org?.name} role={org?.role}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Vulnerabilities &amp; Repository Security</h1>
-          <p className="muted" style={{ margin: "4px 0 0" }}>
-            SBOM inventory, OSV advisory lookups, Gitleaks secret-redacted findings, and Semgrep SAST remediation tracking.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Vulnerabilities" }]}
+        title="Vulnerabilities & Repository Security"
+        subtitle="SBOM inventory, OSV advisory lookups, Gitleaks secret-redacted findings, and Semgrep SAST remediation tracking."
+      />
 
-      {msg && <div className="card" style={{ marginBottom: 16, borderColor: "#0ea5e9" }}>{msg}</div>}
+      {msg && <StatusBanner tone="info" role="status">{msg}</StatusBanner>}
 
       {summary && (
-        <div className="grid4" style={{ marginBottom: 16 }}>
-          <div className="card"><div className="muted">Critical Open</div><div style={{ fontSize: 28, fontWeight: 700, color: SEV_COLOR.critical }}>{summary.critical}</div></div>
-          <div className="card"><div className="muted">High Open</div><div style={{ fontSize: 28, fontWeight: 700, color: SEV_COLOR.high }}>{summary.high}</div></div>
-          <div className="card"><div className="muted">CISA KEV Matches</div><div style={{ fontSize: 28, fontWeight: 700, color: "#f43f5e" }}>{summary.kev}</div></div>
-          <div className="card"><div className="muted">Overdue SLA / Resolved</div><div style={{ fontSize: 28, fontWeight: 700, color: (summary.overdue ?? 0) > 0 ? "#f97316" : "#10b981" }}>{summary.overdue ?? 0} / {summary.resolved}</div></div>
+        <div className="kpi-grid">
+          <MetricCard label="Critical Open" value={summary.critical} icon={<ShieldAlert size={14} />} tone={summary.critical > 0 ? "crit" : "default"} />
+          <MetricCard label="High Open" value={summary.high} icon={<Bug size={14} />} tone={summary.high > 0 ? "high" : "default"} />
+          <MetricCard label="CISA KEV Matches" value={summary.kev} icon={<ShieldAlert size={14} />} tone={summary.kev > 0 ? "crit" : "default"} />
+          <MetricCard label="Overdue SLA / Resolved" value={`${summary.overdue ?? 0} / ${summary.resolved}`} icon={(summary.overdue ?? 0) > 0 ? <Clock size={14} /> : <CheckCircle2 size={14} />} tone={(summary.overdue ?? 0) > 0 ? "warn" : "ok"} />
         </div>
       )}
 
       {upgradeGroups.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <div className="card">
+          <div className="card-title-row">
             <h3 style={{ margin: 0 }}>Package Upgrade Prioritizer ({upgradeGroups.length})</h3>
-            <button className="sec" onClick={loadCiWorkflow}>Show GitHub Actions CI Scanner</button>
+            <button type="button" className="sec btn-sm" onClick={loadCiWorkflow}>Show GitHub Actions CI Scanner</button>
           </div>
-          <table className="table" style={{ marginTop: 8 }}>
-            <thead><tr><th>Package</th><th>Installed</th><th>Target Fix</th><th>Findings Resolved</th></tr></thead>
-            <tbody>
-              {upgradeGroups.slice(0, 8).map((g, i) => (
-                <tr key={i}>
-                  <td><strong>{g.component}</strong> {g.has_kev && <span className="badge" style={{ background: "#be123c", color: "#fff" }}>KEV</span>}</td>
-                  <td><code>{g.installed_version ?? "?"}</code></td>
-                  <td><code>{g.fixed_version ?? "latest"}</code></td>
-                  <td>{g.finding_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Package</th><th>Installed</th><th>Target Fix</th><th>Findings Resolved</th></tr></thead>
+              <tbody>
+                {upgradeGroups.slice(0, 8).map((g, i) => (
+                  <tr key={i}>
+                    <td><strong>{g.component}</strong> {g.has_kev && <span className="badge badge-crit">KEV</span>}</td>
+                    <td><code>{g.installed_version ?? "?"}</code></td>
+                    <td><code>{g.fixed_version ?? "latest"}</code></td>
+                    <td>{g.finding_count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {!upgradeGroups.length && (
-        <div style={{ marginBottom: 12 }}>
-          <button className="sec" onClick={loadCiWorkflow}>Show Free GitHub Actions CI Scanner (.github/workflows/sentinel-scan.yml)</button>
+        <div style={{ marginBottom: 14 }}>
+          <button type="button" className="sec" onClick={loadCiWorkflow}>Show Free GitHub Actions CI Scanner (.github/workflows/sentinel-scan.yml)</button>
         </div>
       )}
 
       {ciYaml && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <div className="card">
+          <div className="card-title-row">
             <h3 style={{ margin: 0 }}>.github/workflows/sentinel-scan.yml (₹0 GitHub Actions)</h3>
-            <button className="sec" onClick={() => setCiYaml("")}>Hide</button>
+            <button type="button" className="sec btn-sm" onClick={() => setCiYaml("")}>Hide</button>
           </div>
-          <pre style={{ overflowX: "auto", fontSize: 12, padding: 10, borderRadius: 8, background: "var(--elev)" }}><code>{ciYaml}</code></pre>
+          <CodeBlock label="YAML Workflow" code={ciYaml} />
         </div>
       )}
 

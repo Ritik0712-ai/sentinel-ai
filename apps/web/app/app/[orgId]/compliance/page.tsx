@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "../../../../components/AppShell";
 import { api } from "../../../../lib/api";
+import { PageHeader, StatusBadge } from "../../../../components/ui/Primitives";
 
 export default function CompliancePage() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -30,15 +31,16 @@ export default function CompliancePage() {
 
   return (
     <AppShell orgId={orgId} orgName={org?.name} role={org?.role}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Compliance Readiness &amp; Executive Digest</h1>
-          <p className="muted" style={{ margin: "4px 0 0" }}>
-            OWASP API Security Top 10 (2023) &amp; NIST CSF 2.0 self-assessment mapping based on live workspace controls.
-          </p>
-        </div>
-        <button onClick={generateDigest} disabled={busy}>{busy ? "Generating…" : "Generate Weekly Executive Digest"}</button>
-      </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Compliance Readiness" }]}
+        title="Compliance Readiness & Executive Digest"
+        subtitle="OWASP API Security Top 10 (2023) & NIST CSF 2.0 self-assessment mapping based on live workspace controls."
+        actions={
+          <button type="button" onClick={generateDigest} disabled={busy}>
+            {busy ? "Generating…" : "Generate Weekly Executive Digest"}
+          </button>
+        }
+      />
 
       {data && (
         <div className="card" style={{ marginBottom: 16 }}>

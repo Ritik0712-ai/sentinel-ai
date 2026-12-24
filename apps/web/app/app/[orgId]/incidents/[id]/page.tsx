@@ -2,8 +2,16 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { api, errMsg } from "../../../../../lib/api";
+import { Sparkles } from "lucide-react";
 import { AppShell } from "../../../../../components/AppShell";
 import { IncidentAttackGraph } from "../../../../../components/IncidentAttackGraph";
+import {
+  ActionLink,
+  PageHeader,
+  SeverityBadge,
+  StatusBadge,
+  StatusBanner,
+} from "../../../../../components/ui/Primitives";
 
 export default function IncidentDetail({ params }: { params: Promise<{ orgId: string; id: string }> }) {
   const { orgId, id } = use(params);
@@ -98,16 +106,49 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
   const closed = ["resolved", "false_positive", "benign"].includes(incident.status);
 
   return (<AppShell orgId={orgId}>
-    <p><Link href={`/app/${orgId}`}>← Workspace</Link></p>
-    <h1>{incident.title}</h1>
-    <p>Severity: <b>{incident.severity}</b> · Status: <b>{incident.status}</b> · Version: {incident.version}</p>
-    {incident.closure_rationale && <p>Closure rationale: {incident.closure_rationale}</p>}
-    <p role="status" className="okm">{note}</p><p role="alert" className="err">{err}</p>
+    <PageHeader
+      breadcrumbs={[
+        { label: "Overview", href: `/app/${orgId}` },
+        { label: "Incidents" },
+        { label: incident.title },
+      ]}
+      title={incident.title}
+      badge={
+        <div className="btn-group">
+          <SeverityBadge severity={incident.severity} />
+          <StatusBadge status={incident.status} />
+          <span className="badge badge-neutral">v{incident.version}</span>
+        </div>
+      }
+      subtitle={incident.closure_rationale ? `Closure rationale: ${incident.closure_rationale}` : undefined}
+      actions={
+        <Link
+          href={`/app/${orgId}/copilot?scope=incident&incidentId=${id}&prompt=${encodeURIComponent(`Analyse incident "${incident.title}", summarise observed facts, unknowns, and containment options.`)}`}
+          className="btn"
+        >
+          <Sparkles size={14} aria-hidden="true" />
+          <span>Open in AI Copilot</span>
+        </Link>
+      }
+    />
+    {note && <StatusBanner tone="success" role="status">{note}</StatusBanner>}
+    {err && <StatusBanner tone="error" role="alert">{err}</StatusBanner>}
 
     <h2>Correlated Alerts ({alerts.length})</h2>
-    <div className="card"><table><thead><tr><th>Rule</th><th>Title</th><th>Severity</th><th>Actor</th></tr></thead><tbody>
-      {alerts.map((a: any) => <tr key={a.id}><td><code>{a.rule_id}</code></td><td>{a.title}</td><td>{a.severity}</td><td>{a.actor_id ?? "—"}</td></tr>)}
-    </tbody></table></div>
+    <div className="card">
+      <div className="table-wrap">
+        <table><thead><tr><th>Rule</th><th>Title</th><th>Severity</th><th>Actor</th></tr></thead><tbody>
+          {alerts.map((a: any) => (
+            <tr key={a.id}>
+              <td><code>{a.rule_id}</code></td>
+              <td>{a.title}</td>
+              <td><SeverityBadge severity={a.severity} /></td>
+              <td>{a.actor_id ? <ActionLink href={`/app/${orgId}/actors/${encodeURIComponent(a.actor_id)}`}><code>{a.actor_id}</code></ActionLink> : "—"}</td>
+            </tr>
+          ))}
+        </tbody></table>
+      </div>
+    </div>
 
     {!closed ? (
       <form className="card" onSubmit={resolve}>
@@ -141,9 +182,9 @@ export default function IncidentDetail({ params }: { params: Promise<{ orgId: st
     <h2>Incident Copilot</h2>
     <div className="card">
       <p style={{ marginTop: 0 }}>
-        <Link href={`/app/${orgId}/copilot?scope=incident&incidentId=${id}&prompt=${encodeURIComponent(`Analyse incident "${incident.title}", summarise observed facts, unknowns, and containment options.`)}`}>
-          ✦ Open in full multi-turn AI Copilot →
-        </Link>
+        <ActionLink href={`/app/${orgId}/copilot?scope=incident&incidentId=${id}&prompt=${encodeURIComponent(`Analyse incident "${incident.title}", summarise observed facts, unknowns, and containment options.`)}`}>
+          Open in full multi-turn AI Copilot
+        </ActionLink>
       </p>
       <form onSubmit={askCopilot}><div className="row">
         <div><label htmlFor="q">Question</label><input id="q" name="question" required minLength={2} /></div>

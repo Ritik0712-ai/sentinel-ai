@@ -63,7 +63,7 @@ export function IncidentAttackGraph({ orgId, incidentId }: { orgId: string; inci
       {graph.kill_chain_stages.length > 0 && (
         <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
           <span className="muted" style={{ fontSize: 12 }}>Kill-Chain Stages:</span>
-          {graph.kill_chain_stages.map((s) => <span key={s} className="badge" style={{ borderColor: "#f97316" }}>{s}</span>)}
+          {graph.kill_chain_stages.map((s) => <span key={s} className="badge badge-high">{s}</span>)}
         </div>
       )}
 
@@ -72,7 +72,7 @@ export function IncidentAttackGraph({ orgId, incidentId }: { orgId: string; inci
           <div key={n.id} style={{ border: `1px solid ${KIND_COLOR[n.kind] ?? "#64748b"}`, borderRadius: 8, padding: "6px 10px", fontSize: 12 }}>
             <span className="badge" style={{ background: KIND_COLOR[n.kind], color: "#fff", marginRight: 6 }}>{n.kind}</span>
             {n.kind === "actor"
-              ? <Link href={`/app/${orgId}/actors/${encodeURIComponent(n.label)}`}><strong>{n.label}</strong></Link>
+              ? <Link href={`/app/${orgId}/actors/${encodeURIComponent(n.label)}`} className="table-link">{n.label}</Link>
               : <strong>{n.label}</strong>}
             {n.meta && <span className="muted"> · {n.meta}</span>}
           </div>

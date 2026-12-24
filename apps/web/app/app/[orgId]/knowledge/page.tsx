@@ -2,6 +2,7 @@
 import { useEffect, useState, use } from "react";
 import { api, errMsg } from "../../../../lib/api";
 import { AppShell } from "../../../../components/AppShell";
+import { PageHeader, StatusBadge, StatusBanner } from "../../../../components/ui/Primitives";
 
 export default function KnowledgePage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
@@ -29,8 +30,13 @@ export default function KnowledgePage({ params }: { params: Promise<{ orgId: str
 
   return (
     <AppShell orgId={orgId}>
-      <h1>Security Knowledge &amp; Playbooks (RAG)</h1>
-      <p role="status" className="okm">{msg}</p><p role="alert" className="err">{err}</p>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Knowledge Base" }]}
+        title="Security Knowledge & Playbooks (RAG)"
+        subtitle="Approved playbooks, runbooks, and policies indexed into pgvector + full-text search for grounded AI investigations."
+      />
+      {msg && <StatusBanner tone="success" role="status">{msg}</StatusBanner>}
+      {err && <StatusBanner tone="error" role="alert">{err}</StatusBanner>}
       <form className="card" onSubmit={upload}>
         <div className="row">
           <div><label htmlFor="ktitle">Title</label><input id="ktitle" name="title" required minLength={2} /></div>
@@ -42,7 +48,7 @@ export default function KnowledgePage({ params }: { params: Promise<{ orgId: str
       </form>
       <div className="card">
         <table><thead><tr><th>Title</th><th>Type</th><th>Scope</th><th>Status</th><th /></tr></thead><tbody>
-          {docs.map((d) => <tr key={d.id}><td>{d.title}</td><td>{d.source_type}</td><td>{d.scope_type}</td><td><span className="badge">{d.status}</span></td><td>
+          {docs.map((d) => <tr key={d.id}><td><strong>{d.title}</strong></td><td><code>{d.source_type}</code></td><td>{d.scope_type}</td><td><StatusBadge status={d.status} /></td><td>
             {d.scope_type === "tenant" && d.status === "pending_review" && <button className="sec" onClick={() => act(`${base}/${d.id}/approve`)}>Approve</button>}
             {d.scope_type === "tenant" && d.status === "approved" && <button className="sec" onClick={() => act(`${base}/${d.id}/revoke`)}>Revoke</button>}
             {d.scope_type === "tenant" && <button className="sec" style={{ marginLeft: 6 }} onClick={() => act(`${base}/${d.id}`, "DELETE")}>Delete</button>}

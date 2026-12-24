@@ -1,6 +1,7 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import { AppShell } from "../../../../components/AppShell";
+import { PageHeader, StatusBanner } from "../../../../components/ui/Primitives";
 import { api, errMsg } from "../../../../lib/api";
 
 interface AppRow { id: string; name: string; criticality: string; }
@@ -165,14 +166,14 @@ export default function IntegrationsPage({ params }: { params: Promise<{ orgId: 
 
   return (
     <AppShell orgId={orgId} orgName={orgName} role={role}>
-      <h1>Integrations &amp; Telemetry Setup Wizard</h1>
-      <p className="mut">
-        Connect Node.js/Express, Next.js, Java Spring Boot, Python FastAPI, Django, or REST services using scoped, non-blocking HTTPS ingestion.
-        Endpoint: <code>{endpoint || "/api/v1/ingest/events"}</code>
-      </p>
+      <PageHeader
+        breadcrumbs={[{ label: "Overview", href: `/app/${orgId}` }, { label: "Integrations" }]}
+        title="Integrations & Telemetry Setup Wizard"
+        subtitle={<>Connect Node.js/Express, Next.js, Java Spring Boot, Python FastAPI, Django, or REST services using scoped, non-blocking HTTPS ingestion. Endpoint: <code>{endpoint || "/api/v1/ingest/events"}</code></>}
+      />
 
-      {msg && <p className="ok" style={{ padding: "8px 12px", border: "1px solid var(--ok)", borderRadius: 8 }}>{msg}</p>}
-      {err && <p className="err" style={{ padding: "8px 12px", border: "1px solid var(--bad)", borderRadius: 8 }}>{err}</p>}
+      {msg && <StatusBanner tone="success" role="status">{msg}</StatusBanner>}
+      {err && <StatusBanner tone="error" role="alert">{err}</StatusBanner>}
 
       <section className="card" style={{ padding: 18, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>1. Integration Setup Wizard</h2>
