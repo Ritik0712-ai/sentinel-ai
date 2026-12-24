@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowLeft,
   BookOpen,
+  Box,
   Bug,
   ClipboardCheck,
   Cloud,
@@ -182,6 +183,7 @@ export function AppShell({
         { href: `${base}/dlp`, label: "Data Protection (DLP)", icon: <FileLock2 size={15} /> },
         { href: `${base}/threat-intel`, label: "Threat Intelligence", icon: <ShieldAlert size={15} /> },
         { href: `${base}/cloud`, label: "Cloud Security", icon: <Cloud size={15} /> },
+        { href: `${base}/containers`, label: "Container Security", icon: <Box size={15} /> },
       ],
     },
     {
