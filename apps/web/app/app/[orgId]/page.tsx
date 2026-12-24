@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { api, errMsg } from "../../../lib/api";
 import { AppShell } from "../../../components/AppShell";
+import { UnifiedDomainsCard } from "../../../components/UnifiedDomainsCard";
 import { OnboardingGuide } from "../../../components/OnboardingGuide";
 import { PostureTrendChart, SeverityBarChart } from "../../../components/SecurityCharts";
 import {
@@ -359,6 +360,8 @@ export default function Org({ params }: { params: Promise<{ orgId: string }> }) 
           )}
         </section>
       )}
+
+      <UnifiedDomainsCard orgId={orgId} />
 
       <div className="card-title-row" style={{ marginTop: 22 }}>
         <h2 style={{ margin: 0 }}>Incidents ({incidents.length})</h2>
