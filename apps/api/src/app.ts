@@ -33,6 +33,20 @@ export function buildApp(deps: Deps) {
   });
   app.decorate("unclassifiedRoutes", unclassified);
 
+  // Security & cache-hygiene headers on every API response (SEC-02).
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (!reply.hasHeader("x-content-type-options")) reply.header("x-content-type-options", "nosniff");
+    if (!reply.hasHeader("x-frame-options")) reply.header("x-frame-options", "DENY");
+    if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "no-referrer");
+    if (req.url.startsWith("/api/v1/") || req.url.startsWith("/api/auth/")) {
+      if (!reply.hasHeader("cache-control")) {
+        reply.header("cache-control", "no-store, no-cache, must-revalidate, private");
+        reply.header("pragma", "no-cache");
+      }
+    }
+    return payload;
+  });
+
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
     if (err instanceof AppError) {
       return reply.code(err.status).send({ error: { code: err.code, message: err.message, request_id: req.id, details: err.details ?? [] } });

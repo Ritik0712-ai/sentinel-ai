@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.3.1 — Security Hardening & Maintenance Release (2026-12-24)
+Official security maintenance release completing the cybersecurity regression, privacy, and 6-scanner audit ([`docs/security-audit/`](docs/security-audit/SECURITY_AUDIT_REPORT.md)). Published release `v4.3.0` is preserved intact; no new product features were introduced. Sentinel AI remains in **maintenance mode**.
+
+### Security Hardening (`SEC-01`–`SEC-09`)
+- **SEC-01 (`apps/web/next.config.mjs`):** Added `Content-Security-Policy`, `Permissions-Policy`, and explicit `Strict-Transport-Security`. Verified across 4 public + 14 authenticated dashboard routes with `0` violations.
+- **SEC-02 (`apps/api/src/app.ts`):** Added global Fastify `onSend` hook enforcing `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and default `Cache-Control: no-store, no-cache, must-revalidate, private` + `Pragma: no-cache` on `/api/v1/*` and `/api/auth/*` (66/66 auth API GETs verified).
+- **SEC-03 (`apps/web/components/ui/Primitives.tsx`):** Added `sanitizeHref(raw, external)` to `ActionLink` blocking `javascript:`, `data:`, `vbscript:`, protocol-relative `//`, and backslash redirects.
+- **SEC-04 (`.github/workflows/ci.yml`):** Added explicit top-level `permissions: { contents: read }`.
+- **SEC-05 (`packages/ai/src/investigator.ts`):** Expanded `UNSAFE_OUTPUT_RE` to reject `<img`, `<svg`, `<iframe`, `<object`, `<embed`, inline `on*=`, `vbscript:`, and `data:text/html` payloads.
+- **SEC-06 (GitHub Repository Settings):** Enabled `main` branch protection (`verify` required, strict, no force-push, no deletion, `enforce_admins: false`), Dependabot alerts, and Dependabot security updates (`allow_auto_merge: false`).
+- **SEC-08 (`scripts/backup-crypto.mjs`, `scripts/backup.sh`, `scripts/restore-drill.sh`):** Upgraded backups from unauthenticated `AES-256-CBC` to authenticated **`AES-256-GCM`** (`scrypt`, random salt/IV as AAD, explicit `authTagLength: 16`). Verified tamper flips (even with recomputed SHA-256), header flips, and wrong passphrases fail before reaching PostgreSQL.
+- **SEC-09 (`agents/sentinel-agent/sentinel_agent.py`):** Added explicit `import urllib.parse` and strict HTTPS / loopback-HTTP scheme+host validation in `flush_queue`.
+
+### Verification & Documentation
+- Expanded `apps/api/src/security-audit-regression.int.test.ts` (3-workspace isolation, `80/80` `FORCE RLS`, runtime DB roles, injection/SSRF/mass-assignment/413, and 5-vector AI adversarial regression) and documented 5 live Ollama `qwen2.5:1.5b` probes honestly (`SEC-07`).
+- Ran all 6 free scanners (`gitleaks 8.30.1`, `semgrep 1.190.0`, `bandit 1.9.4_1`, `osv-scanner 2.8.1`, `pip-audit 2.10.1_4`, `cargo-audit 0.23.0`) + `trivy 0.77.0` + `pnpm audit`.
+- Added 7 audit deliverables under `docs/security-audit/` (including pure-vector 2-page executive PDF) and `docs/releases/v4.3.1/` manifest & SHA-256 checksums.
+- Tightened strict-mode `rejected` badge selector in `scripts/browser-e2e.mjs`.
+
 ## 4.3.0 — Final Release & Maintenance Mode (2026-12-24)
 Sentinel AI transitions to **maintenance mode** (security fixes, dependency updates, and bug fixes only; major feature development frozen).
 

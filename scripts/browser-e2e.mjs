@@ -111,7 +111,7 @@ try {
   await page.getByRole("button", { name: "Propose response" }).click();
   await page.getByRole("cell", { name: "demo-sess-e2e" }).waitFor();
   await page.getByRole("button", { name: "Reject" }).click();
-  await page.getByText("rejected").waitFor();
+  await page.getByText("rejected", { exact: true }).waitFor();
 
   await page.getByRole("button", { name: "Generate incident report" }).click();
   await page.getByText(/Report ready:/i).waitFor();

@@ -7,11 +7,12 @@
 ### **Detect. Understand. Respond.**
 **Unified Local-First & Cloud AI-Native Cybersecurity Platform**
 
-[![Release](https://img.shields.io/badge/Release-v4.3.0-0d9488?style=for-the-badge)](https://github.com/Ritik0712-ai/sentinel-ai/releases/tag/v4.3.0)
+[![Release](https://img.shields.io/badge/Release-v4.3.1-0d9488?style=for-the-badge)](https://github.com/Ritik0712-ai/sentinel-ai/releases/tag/v4.3.1)
 [![Live Beta](https://img.shields.io/badge/Live_Beta-sentinel--ai--beta--wheat.vercel.app-0ea5e9?style=for-the-badge)](https://sentinel-ai-beta-wheat.vercel.app)
 [![Stack](https://img.shields.io/badge/Next.js_15_|_Fastify_5_|_PG17_pgvector_|_Tauri_v2-0f172a?style=for-the-badge)](#architecture)
 [![AI](https://img.shields.io/badge/Cloudflare_Workers_AI_|_Local_Ollama-10b981?style=for-the-badge)](#zero-spend-architecture)
-[![Tests](https://img.shields.io/badge/Verified_Tests-254_Passing-16a34a?style=for-the-badge)](#verified-engineering-metrics)
+[![Tests](https://img.shields.io/badge/Verified_Tests-267_Passing-16a34a?style=for-the-badge)](#verified-engineering-metrics)
+[![Security Audit](https://img.shields.io/badge/Security_Audit-v4.3.1_Published-0f766e?style=for-the-badge)](docs/security-audit/SECURITY_AUDIT_REPORT.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-3b82f6?style=for-the-badge)](LICENSE)
 [![Budget](https://img.shields.io/badge/Cloud_Spend-₹0_Free_Tier-6366f1?style=for-the-badge)](#zero-spend-architecture)
 
@@ -337,19 +338,20 @@ sentinel-ai/
 
 ## Verified Engineering Metrics
 
-Directly measured from `main` (`ae71901` / `462c0ea`, 24 Dec 2026):
+Directly measured on **`v4.3.1`** (`security/v4.3.1-audit-hardening` → `main`, 24 Dec 2026):
 
 | Metric | Verified Value |
 |---|---|
-| **API & Security Unit Tests** | **6 files / 169 tests passing** (`pnpm test`) |
-| **PostgreSQL 17 Integration Tests** | **27 files / 65 tests passing** (real RLS, RBAC, MFA, endpoint, 4.3 modules, workspace deletion & signup cap) |
-| **Python Endpoint Agent Tests** | **14/14 passing** (`test_agent.py` + `test_cross_platform.py`) |
+| **Unit Tests** | **177 passing** (`169` API + `8` package via `pnpm test`) |
+| **PostgreSQL 17 Integration Tests** | **28 files / 70 tests passing** (incl. 3-workspace isolation, `80/80` `FORCE RLS` & 5-vector AI adversarial suite) |
+| **Python Endpoint Agent Tests** | **14/14 passing** (`test_agent.py` + `test_cross_platform.py`, re-verified after `SEC-09`) |
 | **Desktop Rust Bridge Tests** | **6/6 passing** (`cargo test`) + `validate-bridge.test.mjs` PASS |
-| **End-to-End Browser & Live Desktop** | **9/9 Playwright browser E2E** (`0` page errors) + **9/9 live packaged `.app` acceptance PASS** against hosted beta |
+| **End-to-End Browser & Auth CSP** | **9/9 Playwright E2E** (`0` page errors) + **14/14 authenticated routes & 66/66 APIs** (`0` CSP violations) |
+| **6 Free Security Scanners + Trivy** | **0 real secrets** (`gitleaks` 79 commits, 2 SHA text FPs), **0 vulns** (`osv-scanner`, `pip-audit`, `cargo-audit`, `trivy fs`, `pnpm audit`), `semgrep` & `bandit` triaged |
+| **Authenticated Backup Encryption** | **`AES-256-GCM`** (`scrypt`, AAD, `authTagLength: 16`) — tamper flips & wrong key rejected |
 | **Database Schema Migrations** | **38 ordered SQL migrations** (`0001_baseline.sql` – `0038_workspace_deletion_grants.sql`) applied locally & on Neon Free |
 | **Detection Rules & Event Taxonomy** | **22 built-in rules** + Custom Rule Studio · **32 structured telemetry event types** · **6 framework templates** |
 | **Monorepo Footprint** | **6 apps + 4 shared packages + 1 native Python agent** |
-| **Critical Production Advisories** | **0 critical** (`pnpm audit --prod --audit-level=critical`) |
 
 ---
 
